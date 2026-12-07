@@ -1,0 +1,21 @@
+name: ssh-restricted
+on:
+  push:
+    branches: [ssh-restricted]
+concurrency:
+  group: ssh-restricted
+  cancel-in-progress: true
+jobs:
+  ssh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.1"
+          usesh: true
+          prepare: |
+            pkg install -y rsync
+          run: |
+            sh ci/ssh-restricted.sh 2>&1
