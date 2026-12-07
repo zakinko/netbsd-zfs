@@ -1,0 +1,25 @@
+name: osnet-restricted
+on:
+  push:
+    branches: [osnet-restricted]
+concurrency:
+  group: osnet-restricted
+  cancel-in-progress: true
+jobs:
+  zfs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        release: ["11.1", "10.2"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: ${{ matrix.release }}
+          usesh: true
+          prepare: |
+            /usr/sbin/pkg_add vim rsync || true
+          run: |
+            sh ci/osnet-restricted.sh 2>&1
