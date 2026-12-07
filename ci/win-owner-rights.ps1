@@ -46,6 +46,29 @@ function Show($path) {
     icacls $path
 }
 
+# A file created with a security descriptor of the creator's own: does the
+# OWNER RIGHTS entry of the directory still reach it?
+Set-Content -Path C:\ort\work\mk.ps1 -Encoding ascii -Value @'
+param($d)
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
+function Make($name, $protect) {
+    $fs = New-Object System.Security.AccessControl.FileSecurity
+    if ($protect) { $fs.SetAccessRuleProtection($true, $false) }
+    $fs.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
+    try {
+        $s = New-Object System.IO.FileStream("$d\$name", [System.IO.FileMode]::CreateNew,
+            [System.Security.AccessControl.FileSystemRights]::FullControl, [System.IO.FileShare]::None,
+            4096, [System.IO.FileOptions]::None, $fs)
+        $s.Close()
+        "created $name"
+    } catch {
+        "create $name failed: $($_.Exception.Message)"
+    }
+}
+Make 'prot.txt' $true
+Make 'expl.txt' $false
+'@
+
 RunAs m1 'whoami /groups | findstr /i proj'
 
 foreach ($d in 'area', 'stock') {
@@ -69,6 +92,15 @@ foreach ($d in 'area', 'stock') {
     RunAs m1 "robocopy C:\ort\src C:\ort\$d a.txt /SEC /IS /NJH /NP /R:0 /W:0"
     RunAs m2 "del C:\ort\$d\copy.txt"
     RunAs m2 "ren C:\ort\$d\f.txt g.txt"
+    Write-Host '--- created with a security descriptor of the creator's own'
+    RunAs m1 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ort\work\mk.ps1 C:\ort\$d"
+    Show "C:\ort\$d\prot.txt"
+    Show "C:\ort\$d\expl.txt"
+    RunAs m1 "icacls C:\ort\$d\prot.txt /grant Everyone:R"
+    RunAs m1 "icacls C:\ort\$d\expl.txt /grant Everyone:R"
+    RunAs m2 "cmd /c `"echo x>>C:\ort\$d\prot.txt`""
+    Show "C:\ort\$d\prot.txt"
+    Show "C:\ort\$d\expl.txt"
     Write-Host '--- as administrator'
     icacls "C:\ort\$d\g.txt" /grant 'Everyone:R'
     Show "C:\ort\$d\g.txt"
