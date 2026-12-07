@@ -9,7 +9,7 @@ Write-Host "::add-mask::$plain"
 $sec = ConvertTo-SecureString $plain -AsPlainText -Force
 
 New-LocalGroup -Name proj | Out-Null
-foreach ($u in 'm1', 'm2') {
+foreach ($u in 'm1', 'm2', 'm3') {
     New-LocalUser -Name $u -Password $sec -PasswordNeverExpires | Out-Null
     Add-LocalGroupMember -Group Users -Member $u
     Add-LocalGroupMember -Group proj -Member $u
@@ -19,8 +19,8 @@ New-Item -ItemType Directory -Force C:\ort\work, C:\ort\src, C:\ort\area, C:\ort
 Set-Content C:\ort\src\a.txt 'source'
 icacls C:\ort\work /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 icacls C:\ort\src /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
-icacls C:\ort\area /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 'proj:(OI)(CI)M' '*S-1-3-4:(OI)(CI)(RC)'
-icacls C:\ort\stock /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 'proj:(OI)(CI)M'
+icacls C:\ort\area /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 'proj:(OI)(CI)M' 'm3:(OI)(CI)(WDAC)' '*S-1-3-4:(OI)(CI)(RC)'
+icacls C:\ort\stock /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' 'proj:(OI)(CI)M' 'm3:(OI)(CI)(WDAC)'
 Write-Host '=== directories'
 icacls C:\ort\area
 icacls C:\ort\stock
@@ -49,7 +49,7 @@ function Show($path) {
 # A file created with a security descriptor of the creator's own: does the
 # OWNER RIGHTS entry of the directory still reach it?
 Set-Content -Path C:\ort\work\mk.ps1 -Encoding ascii -Value @'
-param($d)
+param($d, $p = '')
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
 # name, descriptor: none / plain / protected, rights asked for at the open
 function Make($name, $sd, $rights) {
@@ -60,13 +60,13 @@ function Make($name, $sd, $rights) {
         $fs.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
     }
     try {
-        $s = New-Object System.IO.FileStream("$d\$name", [System.IO.FileMode]::CreateNew,
+        $s = New-Object System.IO.FileStream("$d\$p$name", [System.IO.FileMode]::CreateNew,
             [System.Security.AccessControl.FileSystemRights]$rights, [System.IO.FileShare]::None,
             4096, [System.IO.FileOptions]::None, $fs)
         $s.Close()
-        "created $name (descriptor $sd, asked $rights)"
+        "created $p$name (descriptor $sd, asked $rights)"
     } catch {
-        "create $name failed (descriptor $sd, asked $rights): $($_.Exception.Message)"
+        "create $p$name failed (descriptor $sd, asked $rights): $($_.Exception.Message)"
     }
 }
 Make 'none-full.txt' 'none' 'FullControl'
@@ -109,6 +109,11 @@ foreach ($d in 'area', 'stock') {
     RunAs m2 "cmd /c `"echo x>>C:\ort\$d\prot.txt`""
     Show "C:\ort\$d\prot.txt"
     Show "C:\ort\$d\expl.txt"
+    Write-Host '--- the same creates by the administrator (elevated runner account)'
+    & powershell -NoProfile -ExecutionPolicy Bypass -File C:\ort\work\mk.ps1 "C:\ort\$d" adm-
+    Write-Host '--- the same creates by m3, a proj member granted WRITE_DAC explicitly'
+    RunAs m3 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ort\work\mk.ps1 C:\ort\$d m3-"
+    RunAs m3 "icacls C:\ort\$d\g.txt /grant Everyone:R"
     Write-Host '--- as administrator'
     icacls "C:\ort\$d\g.txt" /grant 'Everyone:R'
     Show "C:\ort\$d\g.txt"
