@@ -92,7 +92,7 @@ foreach ($d in 'area', 'stock') {
     RunAs m1 "robocopy C:\ort\src C:\ort\$d a.txt /SEC /IS /NJH /NP /R:0 /W:0"
     RunAs m2 "del C:\ort\$d\copy.txt"
     RunAs m2 "ren C:\ort\$d\f.txt g.txt"
-    Write-Host '--- created with a security descriptor of the creator's own'
+    Write-Host '--- created with a security descriptor passed by the creator'
     RunAs m1 "powershell -NoProfile -ExecutionPolicy Bypass -File C:\ort\work\mk.ps1 C:\ort\$d"
     Show "C:\ort\$d\prot.txt"
     Show "C:\ort\$d\expl.txt"
