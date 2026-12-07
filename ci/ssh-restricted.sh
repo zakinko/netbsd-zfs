@@ -29,6 +29,7 @@ getfacl -q /tank/r/a | sed 's/^/    /'
 mkdir -p /home/m1/.ssh
 ssh-keygen -q -t ed25519 -N '' -f /home/m1/.ssh/id_ed25519
 cp /home/m1/.ssh/id_ed25519.pub /home/m1/.ssh/authorized_keys
+: > /home/m1/.profile	# no fortune in the output
 chown -R m1 /home/m1/.ssh; chmod 700 /home/m1/.ssh; chmod 600 /home/m1/.ssh/authorized_keys
 printf 'xx\n' > /var/tmp/src; chmod 644 /var/tmp/src
 
@@ -37,7 +38,7 @@ as() {
 	u=$1; shift
 	o=$(su - "$u" -c "$*" 2>&1 </dev/null); r=$?
 	echo "  rc=$r [$u] $*" | cut -c1-170
-	[ -z "$o" ] || echo "$o" | grep -v '^$' | head -6 | sed 's/^/    | /' | cut -c1-170
+	[ -z "$o" ] || echo "$o" | grep -v '^$' | head -8 | sed 's/^/    | /' | cut -c1-170
 }
 show() { ls -ld "$@" 2>&1 | sed 's/^/    /'; }
 
@@ -64,6 +65,9 @@ for d in /tank/r/a /tank/p/a /var/tmp/plain; do
 	as m1 "ssh $O localhost 'cat > $d/c1' < /var/tmp/src"
 	as m1 "rsync -a -e 'ssh $O' /var/tmp/src localhost:$d/r1"
 	as m1 "rsync -rlt -e 'ssh $O' /var/tmp/src localhost:$d/r2"
+	as m1 "rsync -rlt -e 'ssh $O' /var/tmp/src localhost:$d/r2"
+	as m1 "rsync -rlt --inplace -e 'ssh $O' /var/tmp/src localhost:$d/r3"
+	as m1 "rsync -rlt --inplace -e 'ssh $O' /var/tmp/src localhost:$d/s1"
 	echo "--- a key pair kept in the area"
 	as m1 "ssh-keygen -q -t ed25519 -N '' -f $d/k1"
 	show $d/k1 $d/k1.pub
