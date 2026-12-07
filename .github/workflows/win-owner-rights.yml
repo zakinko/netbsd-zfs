@@ -1,0 +1,16 @@
+name: owner-rights-windows
+on:
+  push:
+    branches: [win-owner-rights]
+concurrency:
+  group: win-owner-rights
+  cancel-in-progress: true
+jobs:
+  ntfs:
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: OWNER RIGHTS on NTFS
+        shell: powershell
+        run: ./ci/win-owner-rights.ps1
