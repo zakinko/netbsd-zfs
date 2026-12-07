@@ -51,22 +51,30 @@ function Show($path) {
 Set-Content -Path C:\ort\work\mk.ps1 -Encoding ascii -Value @'
 param($d)
 $me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
-function Make($name, $protect) {
-    $fs = New-Object System.Security.AccessControl.FileSecurity
-    if ($protect) { $fs.SetAccessRuleProtection($true, $false) }
-    $fs.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
+# name, descriptor: none / plain / protected, rights asked for at the open
+function Make($name, $sd, $rights) {
+    $fs = $null
+    if ($sd -ne 'none') {
+        $fs = New-Object System.Security.AccessControl.FileSecurity
+        if ($sd -eq 'protected') { $fs.SetAccessRuleProtection($true, $false) }
+        $fs.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($me, 'FullControl', 'Allow')))
+    }
     try {
         $s = New-Object System.IO.FileStream("$d\$name", [System.IO.FileMode]::CreateNew,
-            [System.Security.AccessControl.FileSystemRights]::FullControl, [System.IO.FileShare]::None,
+            [System.Security.AccessControl.FileSystemRights]$rights, [System.IO.FileShare]::None,
             4096, [System.IO.FileOptions]::None, $fs)
         $s.Close()
-        "created $name"
+        "created $name (descriptor $sd, asked $rights)"
     } catch {
-        "create $name failed: $($_.Exception.Message)"
+        "create $name failed (descriptor $sd, asked $rights): $($_.Exception.Message)"
     }
 }
-Make 'prot.txt' $true
-Make 'expl.txt' $false
+Make 'none-full.txt' 'none' 'FullControl'
+Make 'none-write.txt' 'none' 'Write'
+Make 'expl-full.txt' 'plain' 'FullControl'
+Make 'expl.txt' 'plain' 'Write'
+Make 'prot-full.txt' 'protected' 'FullControl'
+Make 'prot.txt' 'protected' 'Write'
 '@
 
 RunAs m1 'whoami /groups | findstr /i proj'
