@@ -56,6 +56,11 @@ function Show($v) {
 }
 try { $v = [NfsEa]::Get($Path); "before: $(Show $v)" } catch { "get: $_"; exit 2 }
 if ($Set.Count -eq 0) { exit 0 }
+# As Cygwin does: a zeroed fattr3 with the type and only what changes;
+# the whole fattr3 as read back is refused (STATUS_INVALID_PARAMETER).
+$t = [BitConverter]::ToUInt32($v, 0)
+$v = New-Object byte[] $v.Length
+[BitConverter]::GetBytes($t).CopyTo($v, 0)
 foreach ($kv in $Set) {
     $k, $x = $kv -split '='
     switch ($k) {
