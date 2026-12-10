@@ -11,7 +11,7 @@ public static class NfsEa {
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     static extern SafeFileHandle CreateFileW(string n, uint a, uint s, IntPtr sa, uint c, uint f, IntPtr t);
     [DllImport("ntdll.dll")]
-    static extern int NtQueryEaFile(SafeFileHandle h, byte[] io, byte[] buf, uint len, bool single, IntPtr list, uint listlen, IntPtr idx, bool restart);
+    static extern int NtQueryEaFile(SafeFileHandle h, byte[] io, byte[] buf, uint len, bool single, byte[] list, uint listlen, IntPtr idx, bool restart);
     [DllImport("ntdll.dll")]
     static extern int NtSetEaFile(SafeFileHandle h, byte[] io, byte[] buf, uint len);
     const string Name = "NfsV3Attributes";
@@ -24,7 +24,11 @@ public static class NfsEa {
     public static byte[] Get(string p) {
         using (var h = Open(p, false)) {
             var buf = new byte[512]; var io = new byte[16];
-            int st = NtQueryEaFile(h, io, buf, (uint)buf.Length, false, IntPtr.Zero, 0, IntPtr.Zero, true);
+            // Client for NFS answers only an EA asked for by name.
+            var list = new byte[4 + 1 + Name.Length + 1 + 2];
+            list[4] = (byte)Name.Length;
+            System.Text.Encoding.ASCII.GetBytes(Name).CopyTo(list, 5);
+            int st = NtQueryEaFile(h, io, buf, (uint)buf.Length, true, list, (uint)list.Length, IntPtr.Zero, true);
             if (st != 0) throw new Exception("NtQueryEaFile 0x" + st.ToString("x"));
             int off = 0;
             while (true) {
