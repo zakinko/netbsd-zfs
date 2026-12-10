@@ -1,0 +1,48 @@
+name: nfsv3-win
+on:
+  push:
+    branches: [nfsv3-win]
+  workflow_dispatch:
+concurrency:
+  group: nfsv3-win
+  cancel-in-progress: true
+jobs:
+  win:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - name: Room for the Windows disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+          ls -l /dev/kvm
+      - name: A stock Linux NFSv3 server on the runner
+        run: |
+          sudo apt-get install -y -q nfs-kernel-server acl >/dev/null
+          sudo groupadd -g 2000 orusers; sudo groupadd -g 3000 proj; sudo groupadd -g 3001 solo
+          sudo useradd -u 2001 -g 2000 -G proj,solo -m m1
+          sudo useradd -u 2002 -g 2000 -G proj -m m2
+          sudo useradd -u 2003 -g 2000 -m out
+          sudo mkdir -p /srv/e
+          echo '/srv/e *(rw,insecure,no_root_squash,no_subtree_check)' | sudo tee /etc/exports
+          sudo exportfs -ra; sudo systemctl restart nfs-kernel-server
+          sudo sh ci/nfsv3/areas.sh /srv/e
+          rpcinfo -p | head -30
+      - name: Windows
+        run: |
+          sh ci/nfsv3/win-host.sh START 172.17.0.1 /srv/e
+      - name: Wait for Windows
+        timeout-minutes: 60
+        run: |
+          mkdir -p out
+          sh ci/nfsv3/win-host.sh WAIT x x out || true
+          sudo ls -lnR /srv/e > out/server.txt
+          sudo getfacl -R /srv/e >> out/server.txt
+          tail -c 20000 out/win-v3.log || true
+          tail -50 out/win-docker.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out
+          path: out
