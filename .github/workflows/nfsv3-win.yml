@@ -20,7 +20,7 @@ jobs:
           sudo systemctl mask rpcbind.socket rpcbind || true
           sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
       - name: Windows
-        run: sh ci/nfsv3/win-host.sh START 172.17.0.1 /var/e
+        run: sh ci/nfsv3/win-host.sh START 172.31.255.1 /var/e
       # A stock FreeBSD NFSv3 server in a vmactions VM, its ports mapped
       # on the runner as the OWNER_RIGHTS@ workflows map them.
       - uses: vmactions/freebsd-vm@v1
@@ -44,6 +44,11 @@ jobs:
             sysrc rpcbind_enable=YES nfs_server_enable=YES "mountd_flags=-r -n -p 4046" >/dev/null
             service rpcbind onestart; service mountd onestart; service nfsd onestart; sysctl vfs.nfsd.nfs_privport=0; sleep 2; rpcinfo -p 127.0.0.1'
           sudo ss -lntup | grep -E ':(111|2049|4046) '
+          sh ci/nfsv3/relay.sh 172.31.255.1
+          sudo mkdir -p /mnt/t
+          for a in 127.0.0.1 172.17.0.1 172.31.255.1; do for pr in tcp udp; do
+            echo "== mount $a $pr: $(sudo timeout 60 mount -t nfs -o vers=3,proto=$pr,mountproto=$pr,nolock,soft,timeo=30,retrans=1 $a:/var/e /mnt/t 2>&1 && echo ok; sudo umount /mnt/t 2>/dev/null)"
+          done; done
       - name: Wait for Windows
         timeout-minutes: 45
         run: |
