@@ -27,7 +27,8 @@ jobs:
           sudo mkdir -p /srv/e
           echo '/srv/e *(rw,insecure,no_root_squash,no_subtree_check)' | sudo tee /etc/exports
           sudo exportfs -ra; sudo systemctl restart nfs-kernel-server
-          sudo sh ci/nfsv3/areas.sh /srv/e
+          for d in v3or-win v3st-win; do sudo mkdir /srv/e/$d; sudo chown 0:3000 /srv/e/$d; sudo chmod 2770 /srv/e/$d; done
+          sudo chmod 777 /srv/e
           rpcinfo -p | head -30
       - name: Windows
         run: |
@@ -36,6 +37,7 @@ jobs:
         timeout-minutes: 60
         run: |
           mkdir -p out
+          : > $HOME/win/shared/go.txt
           sh ci/nfsv3/win-host.sh WAIT x x out || true
           sudo ls -lnR /srv/e > out/server.txt
           sudo getfacl -R /srv/e >> out/server.txt

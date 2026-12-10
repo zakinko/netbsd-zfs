@@ -5,11 +5,14 @@
 param($Server, $Export, $Log)
 $ErrorActionPreference = 'Continue'
 Start-Transcript -Path $Log -Force | Out-Null
+# The runner writes go.txt to the shared folder when the server is up.
+for ($i = 0; $i -lt 360 -and -not (Test-Path \\host.lan\Data\go.txt); $i++) { Start-Sleep 10 }
+"go.txt after $($i * 10)s: $(Test-Path \\host.lan\Data\go.txt)"
 Get-Date -Format o
 whoami
 cmd /c ver
-$U = "\\$Server\" + ($Export.Trim('/') -replace '/', '\')
-"share $U"
+$Share = "\\$Server\" + ($Export.Trim('/') -replace '/', '\')
+"share $Share"
 Install-WindowsFeature NFS-Client 2>&1 | Out-String
 Get-WindowsFeature NFS-Client | Out-String
 
@@ -26,7 +29,6 @@ Set-Content "$etc\group" -Encoding ascii -Value @(
 nfsadmin client stop 2>&1 | Out-String
 nfsadmin client start 2>&1 | Out-String
 nfsadmin client 2>&1 | Out-String
-nfsfile /? 2>&1 | Out-String
 
 $chars = (48..57) + (65..90) + (97..122)
 $plain = (-join ($chars | Get-Random -Count 24 | ForEach-Object { [char]$_ })) + 'aB3!'
@@ -54,41 +56,53 @@ function RunAs($user, $cmd) {
 
 "##### how each member is seen"
 foreach ($u in 'm1', 'm2', 'out') {
-    RunAs $u "mount -o mtype=hard $U X: & mount & net use X: /delete /y"
+    RunAs $u "mount -o mtype=hard $Share X: & mount & net use X: /delete /y"
 }
-foreach ($a in 'w3or', 'w3stock') {
-    $d = "$U\$a"
+function Act($d, $name, $user, $cmd) {
+    $f = "$d\$name"
+    RunAs m1 "echo a>$f"
+    RunAs $user $cmd.Replace('@F@', $f)
+    RunAs m1 "icacls $f"
+}
+foreach ($a in 'v3or-win', 'v3st-win') {
+    $d = "$Share\$a"
     "##### $a"
     RunAs m1 "dir $d"
-    RunAs m1 "nfsfile /v $d\c1"
-    # SETATTR of the mode by the owner and by another member
-    RunAs m1 "nfsfile /v /rm=777 $d\c1"
-    RunAs m1 "nfsfile /v /rm=600 $d\c2"
-    RunAs m2 "nfsfile /v /rm=666 $d\c3"
-    RunAs m1 "attrib +r $d\c4"
-    RunAs m1 "icacls $d\c5 /grant Everyone:F"
-    RunAs m1 "icacls $d\c6 /inheritance:r"
-    RunAs m1 "nfsfile /v /rg=3001 $d\c7"
-    RunAs m1 "nfsfile /v /ru=2002 $d\c8"
-    RunAs m1 "powershell -NoProfile -Command `"(Get-Item $d\c9).LastWriteTime = '2020-01-01'`""
-    RunAs m2 "powershell -NoProfile -Command `"(Get-Item $d\c10).LastWriteTime = '2020-01-01'`""
-    RunAs m1 "powershell -NoProfile -Command `"`$s=[IO.File]::Open('$d\c11','Open','ReadWrite'); `$s.SetLength(1); `$s.Close()`""
-    RunAs m2 "powershell -NoProfile -Command `"`$s=[IO.File]::Open('$d\c12','Open','ReadWrite'); `$s.SetLength(1); `$s.Close()`""
-    RunAs out "powershell -NoProfile -Command `"`$s=[IO.File]::Open('$d\c13','Open','ReadWrite'); `$s.SetLength(1); `$s.Close()`""
-    # read and write as each
+    RunAs m1 "icacls $d"
+    # Client for NFS has no chmod; what changes the mode from Windows is the
+    # security descriptor it shows for the mode (icacls, Set-Acl) and the
+    # read-only attribute.
+    Act $d 'icacls-m1-grant' m1 'icacls @F@ /grant Everyone:F'
+    Act $d 'icacls-m1-deny' m1 'icacls @F@ /deny Everyone:W'
+    Act $d 'icacls-m1-reset' m1 'icacls @F@ /reset'
+    Act $d 'icacls-m1-inh' m1 'icacls @F@ /inheritance:r'
+    Act $d 'icacls-m2-grant' m2 'icacls @F@ /grant Everyone:F'
+    Act $d 'icacls-out-grant' out 'icacls @F@ /grant Everyone:F'
+    Act $d 'setacl-m1' m1 'powershell -NoProfile -Command "$a=Get-Acl @F@; $a.SetAccessRuleProtection($true,$false); Set-Acl @F@ $a"'
+    Act $d 'attrib-m1' m1 'attrib +r @F@'
+    Act $d 'attrib-m2' m2 'attrib +r @F@'
+    Act $d 'setowner-m1-m2' m1 'icacls @F@ /setowner m2'
+    Act $d 'utime-m1' m1 'powershell -NoProfile -Command "(Get-Item @F@).LastWriteTime = ''2020-01-01''"'
+    Act $d 'utime-m2' m2 'powershell -NoProfile -Command "(Get-Item @F@).LastWriteTime = ''2020-01-01''"'
+    Act $d 'utime-out' out 'powershell -NoProfile -Command "(Get-Item @F@).LastWriteTime = ''2020-01-01''"'
+    Act $d 'trunc-m1' m1 'powershell -NoProfile -Command "$s=[IO.File]::Open(''@F@'',''Open'',''ReadWrite''); $s.SetLength(0); $s.Close()"'
+    Act $d 'trunc-m2' m2 'powershell -NoProfile -Command "$s=[IO.File]::Open(''@F@'',''Open'',''ReadWrite''); $s.SetLength(0); $s.Close()"'
+    Act $d 'trunc-out' out 'powershell -NoProfile -Command "$s=[IO.File]::Open(''@F@'',''Open'',''ReadWrite''); $s.SetLength(0); $s.Close()"'
+    "--- reading and writing"
+    RunAs m1 "echo a>$d\rw"
     foreach ($u in 'm1', 'm2', 'out') {
         RunAs $u "type $d\rw"
         RunAs $u "echo $u>>$d\rw"
     }
-    # creation: the inherited ACL and the mode the client sends
-    RunAs m1 "echo new>$d\new1"
-    RunAs m1 "mkdir $d\sub1"
-    RunAs m2 "echo s>$d\sub1\s"
-    RunAs m1 "nfsfile /v $d\new1"
-    RunAs m1 "nfsfile /v $d\sub1"
-    RunAs m2 "nfsfile /v /rm=777 $d\new1"
-    RunAs m1 "nfsfile /v /rm=777 $d\new1"
-    RunAs out "echo x>$d\new2"
+    "--- creating"
+    RunAs m1 "echo n>$d\new-m1"
+    RunAs m1 "mkdir $d\dir-m1"
+    RunAs m2 "echo s>$d\dir-m1\sub"
+    RunAs m1 "powershell -NoProfile -Command `"`$s=[IO.File]::Open('$d\excl-m1','CreateNew','ReadWrite'); `$s.Close()`""
+    RunAs m1 "powershell -NoProfile -Command `"`$s=[IO.File]::Open('$d\excl-m1','CreateNew','ReadWrite'); `$s.Close()`""
+    RunAs out "echo n>$d\new-out"
+    foreach ($x in 'new-m1', 'dir-m1', 'dir-m1\sub', 'excl-m1', 'new-out') { RunAs m1 "icacls $d\$x" }
+    RunAs m1 "icacls $d\new-m1 /grant Everyone:F"
 }
 Get-Date -Format o
 "WINV3-DONE"

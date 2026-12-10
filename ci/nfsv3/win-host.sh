@@ -10,7 +10,7 @@ START)
 	cp "$here/install.bat" "$here/win-v3.ps1" $W/oem/
 	echo "$2 $3" > $W/oem/target.txt
 	df -h / | tail -1
-	docker run -d --name win -e VERSION=2022 -e DISK_SIZE=40G -e RAM_SIZE=6G -e CPU_CORES=2 \
+	docker run -d --name win -e VERSION=2022 -e DISK_SIZE=40G -e RAM_SIZE=4G -e CPU_CORES=2 \
 	    --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN \
 	    -v $W/oem:/oem -v $W/shared:/shared -v $W/storage:/storage \
 	    --stop-timeout 30 docker.io/dockurr/windows
