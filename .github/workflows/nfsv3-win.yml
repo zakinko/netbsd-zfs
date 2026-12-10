@@ -9,40 +9,49 @@ concurrency:
 jobs:
   win:
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - name: Room for the Windows disk
+      - name: Room for the Windows disk, the runner's rpcbind off
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
-          ls -l /dev/kvm
-      - name: A stock Linux NFSv3 server on the runner
-        run: |
-          sudo apt-get install -y -q nfs-kernel-server acl >/dev/null
-          sudo groupadd -g 2000 orusers; sudo groupadd -g 3000 proj; sudo groupadd -g 3001 solo
-          sudo useradd -u 2001 -g 2000 -G proj,solo -m m1
-          sudo useradd -u 2002 -g 2000 -G proj -m m2
-          sudo useradd -u 2003 -g 2000 -m out
-          sudo mkdir -p /srv/e
-          echo '/srv/e *(rw,insecure,no_root_squash,no_subtree_check)' | sudo tee /etc/exports
-          sudo exportfs -ra; sudo systemctl restart nfs-kernel-server
-          for d in v3or-win v3st-win; do sudo mkdir /srv/e/$d; sudo chown 0:3000 /srv/e/$d; sudo chmod 2770 /srv/e/$d; done
-          sudo chmod 777 /srv/e
-          rpcinfo -p | head -30
+          sudo apt-get install -y -q nfs-common >/dev/null 2>&1
+          sudo systemctl stop rpcbind.socket rpcbind || true
+          sudo systemctl mask rpcbind.socket rpcbind || true
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=0
       - name: Windows
+        run: sh ci/nfsv3/win-host.sh START 172.17.0.1 /var/e
+      # A stock FreeBSD NFSv3 server in a vmactions VM, its ports mapped
+      # on the runner as the OWNER_RIGHTS@ workflows map them.
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.1'
+          mem: 2048
+          sync: 'no'
+          copyback: false
+          nat: |
+            "tcp:111": "111"
+            "udp:111": "111"
+            "tcp:2049": "2049"
+            "udp:2049": "2049"
+            "tcp:4046": "4046"
+            "udp:4046": "4046"
+          run: uname -a
+      - name: The server
         run: |
-          sh ci/nfsv3/win-host.sh START 172.17.0.1 /srv/e
+          ssh freebsd 'pw groupadd proj -g 3000; for d in v3or-win v3st-win; do mkdir -p /var/e/$d; chown 0:3000 /var/e/$d; chmod 2770 /var/e/$d; done; chmod 777 /var/e
+            printf "/var/e -maproot=root -network 192.168.122.0/24\n/var/e -maproot=root 127.0.0.1\n" > /etc/exports
+            sysrc rpcbind_enable=YES nfs_server_enable=YES "mountd_flags=-r -n -p 4046" >/dev/null
+            service rpcbind onestart; service mountd onestart; service nfsd onestart; sysctl vfs.nfsd.nfs_privport=0; sleep 2; rpcinfo -p 127.0.0.1'
+          sudo ss -lntup | grep -E ':(111|2049|4046) '
       - name: Wait for Windows
-        timeout-minutes: 60
+        timeout-minutes: 45
         run: |
           mkdir -p out
           : > $HOME/win/shared/go.txt
           sh ci/nfsv3/win-host.sh WAIT x x out || true
-          sudo ls -lnR /srv/e > out/server.txt
-          sudo getfacl -R /srv/e >> out/server.txt
+          ssh freebsd 'ls -lnR /var/e' > out/server.txt
           tail -c 20000 out/win-v3.log || true
-          tail -50 out/win-docker.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

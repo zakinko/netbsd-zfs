@@ -17,10 +17,13 @@ Install-WindowsFeature NFS-Client 2>&1 | Out-String
 Get-WindowsFeature NFS-Client | Out-String
 
 # Identity mapping by file (Client for NFS reads these when there is no AD).
+# With proj only in the group file m2 got none of proj's rights on the
+# server (run 48609070415), so the members have proj as their primary
+# group here.
 $etc = "$env:windir\System32\drivers\etc"
 Set-Content "$etc\passwd" -Encoding ascii -Value @(
-    "m1:x:2001:2000:m1:/home/m1:",
-    "m2:x:2002:2000:m2:/home/m2:",
+    "m1:x:2001:3000:m1:/home/m1:",
+    "m2:x:2002:3000:m2:/home/m2:",
     "out:x:2003:2000:out:/home/out:")
 Set-Content "$etc\group" -Encoding ascii -Value @(
     "orusers:x:2000:m1,m2,out",
@@ -46,14 +49,29 @@ function RunAs($user, $cmd) {
     $out = "C:\w3\t$($script:n).txt"
     Set-Content -Path $bat -Encoding ascii -Value "@echo off`r`n($cmd) > `"$out`" 2>&1`r`necho rc=%ERRORLEVEL% >> `"$out`""
     $cred = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$user", $sec)
-    "=== [$user] $cmd"
+    # A command that does not come back in 180 s is killed and said so, so
+    # one hung NFS call does not take the rest of the run with it.  Every
+    # result also goes to the shared folder at once.
+    $r = @("=== [$user] $cmd")
     try {
-        Start-Process -FilePath cmd.exe -ArgumentList '/c', $bat -Credential $cred `
-            -WorkingDirectory 'C:\w3' -LoadUserProfile -Wait -WindowStyle Hidden
-    } catch { "START FAILED: $_" }
-    if (Test-Path $out) { Get-Content $out } else { '(no output file)' }
+        $p = Start-Process -FilePath cmd.exe -ArgumentList '/c', $bat -Credential $cred `
+            -WorkingDirectory 'C:\w3' -LoadUserProfile -WindowStyle Hidden -PassThru
+        if (-not $p.WaitForExit(180000)) {
+            $r += "HUNG after 180s, killed"
+            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+            Get-Process cmd, powershell -IncludeUserName -ErrorAction SilentlyContinue |
+                Where-Object { $_.UserName -like "*\$user" } | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+    } catch { $r += "START FAILED: $_" }
+    if (Test-Path $out) { $r += Get-Content $out } else { $r += '(no output file)' }
+    Add-Content -Path \\host.lan\Data\win-v3-progress.log -Value $r -ErrorAction SilentlyContinue
+    $r
 }
 
+"##### the server as Windows reaches it"
+foreach ($p in 111, 2049, 4046) { "tcp $p " + (Test-NetConnection $Server -Port $p -WarningAction SilentlyContinue).TcpTestSucceeded }
+rpcinfo -p $Server 2>&1 | Out-String
+showmount -e $Server 2>&1 | Out-String
 "##### how each member is seen"
 foreach ($u in 'm1', 'm2', 'out') {
     RunAs $u "mount -o mtype=hard $Share X: & mount & net use X: /delete /y"
@@ -100,7 +118,7 @@ foreach ($a in 'v3or-win', 'v3st-win') {
     "--- reading and writing"
     RunAs m1 "echo a>$d\rw"
     foreach ($u in 'm1', 'm2', 'out') {
-        RunAs $u "type $d\rw"
+        RunAs $u "powershell -NoProfile -Command `"[IO.File]::ReadAllText('$d\rw')`""
         RunAs $u "echo $u>>$d\rw"
     }
     "--- creating"
