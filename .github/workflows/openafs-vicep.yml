@@ -1,0 +1,66 @@
+name: openafs-vicep
+
+# Does the BSD fileserver attach a /vicepXX that is a mounted file
+# system without an /etc/fstab line (a ZFS dataset)?  Before and after
+# zakinko/openafs, which reads the mount table, on NetBSD; and does the
+# same change build on FreeBSD, where getmntinfo() returns statfs.
+
+on:
+  push:
+    branches: ['openafs-zfs*']
+    paths: ['afs-vicep/**', '.github/workflows/openafs-vicep.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  netbsd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          mem: 4096
+          cpu: 4
+          run: set -o pipefail; sh afs-vicep/vicep-netbsd.sh 2>&1 | tee vicep-netbsd.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vicep-netbsd
+          path: vicep-netbsd.log
+  freebsd:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: '14.1'
+          mem: 4096
+          cpu: 4
+          run: set -o pipefail; sh afs-vicep/build-freebsd.sh 2>&1 | tee build-freebsd.log
+  darwin:
+    # The same #if covers Darwin; build it there too (statfs, like FreeBSD).
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - name: Build zakinko/openafs vicep-mounts userland
+        run: |
+          set -x
+          sw_vers; uname -a
+          brew install autoconf automake libtool >/dev/null
+          git clone -q --depth 1 -b vicep-mounts https://github.com/zakinko/openafs.git oafs
+          cd oafs
+          ./regen.sh -q >/dev/null 2>&1
+          ./configure --disable-kernel-module > configure.log 2>&1 || { tail -30 configure.log; exit 1; }
+          grep '^SYS_NAME' src/config/Makefile.config
+          # Only what src/vol needs; the whole userland takes too long here.
+          make -j3 -k vol > build.log 2>&1 || true
+          grep -n 'Error [0-9]' build.log | head
+          grep -E 'partition\.c' build.log | head -5
+          grep -E 'partition\.c:[0-9]+:[0-9]+: (warning|error)' build.log || echo "no diagnostics from partition.c"
+          nm -u src/vol/partition.o | grep -E 'getmntinfo|getfsent|setfsent'
