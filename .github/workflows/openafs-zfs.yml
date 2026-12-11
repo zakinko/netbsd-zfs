@@ -1,0 +1,52 @@
+name: openafs-zfs
+
+# An OpenAFS cell served from a ZFS dataset on NetBSD, mounted by the
+# Linux kernel's AFS client on the runner, to see whether the
+# directory ACL decides access whatever chmod does to the files.
+
+on:
+  push:
+    branches: ['openafs-zfs*']
+    paths: ['afs/**', '.github/workflows/openafs-zfs.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cell:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      # The Debian client VM reaches the runner's loopback, where
+      # vmactions forwards the NetBSD VM's ports, as its slirp gateway.
+      AFS_ADDR: 10.0.2.2
+    steps:
+      - uses: actions/checkout@v4
+      - name: NetBSD server on ZFS
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.1'
+          envs: 'AFS_ADDR'
+          mem: 4096
+          nat: |
+            udp:"7000": "7000"
+            udp:"7002": "7002"
+            udp:"7003": "7003"
+            udp:"7005": "7005"
+            udp:"7007": "7007"
+            udp:"10088": "88"
+            "10088": "88"
+          run: set -o pipefail; sh afs/server-setup.sh 2>&1 | tee afs-server.log
+      - name: Linux kAFS client (Debian VM) and tests
+        run: sh afs/linux-vm.sh 2>&1 | tee afs-client.log
+        shell: bash -o pipefail {0}
+      - name: Server logs
+        if: always()
+        run: ssh netbsd 'tail -n 60 /var/openafs/logs/*Log; zfs list -t all' || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: openafs-zfs-logs
+          path: afs-*.log
