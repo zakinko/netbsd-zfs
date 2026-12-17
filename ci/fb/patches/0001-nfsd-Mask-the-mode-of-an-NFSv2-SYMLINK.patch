@@ -1,0 +1,41 @@
+From 801650bc556131286e60a83c6fa2ab93a217603f Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:20:14 +0900
+Subject: [PATCH 1/7] nfsd: Mask the mode of an NFSv2 SYMLINK
+
+nfsvno_getsymlink() put the 16 bit mode of an NFSv2 SYMLINK request in
+na_mode as it came, without the 07777 mask that nfstov_mode() applies
+everywhere else.  ufs_symlink() ORs va_mode into IFLNK, and
+ufs_makeinode() derives v_type from the result, so the file type bits
+sent by a client end up in the inode: IFLNK|IFCHR is IFSOCK, IFLNK|IFDIR
+is IFWHT.  The short target is still written into the block pointers,
+and ffs_truncate() only treats them as a short link when v_type is
+VLNK.
+
+Use nfstov_mode(), as nfsrv_sattr() does for the other NFSv2 requests.
+---
+ sys/fs/nfsserver/nfs_nfsdport.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/sys/fs/nfsserver/nfs_nfsdport.c b/sys/fs/nfsserver/nfs_nfsdport.c
+index bda047d2d..beb16c253 100644
+--- a/sys/fs/nfsserver/nfs_nfsdport.c
++++ b/sys/fs/nfsserver/nfs_nfsdport.c
+@@ -1596,7 +1596,13 @@ nfsvno_getsymlink(struct nfsrv_descript *nd, struct nfsvattr *nvap,
+ 		goto nfsmout;
+ 	if (nd->nd_flag & ND_NFSV2) {
+ 		NFSM_DISSECT(sp, struct nfsv2_sattr *, NFSX_V2SATTR);
+-		nvap->na_mode = fxdr_unsigned(u_int16_t, sp->sa_mode);
++		/*
++		 * Only the permission bits, as nfsrv_sattr() does.  The file
++		 * type bits used to reach VOP_SYMLINK(), and ufs_symlink()
++		 * ORs va_mode into IFLNK, so a client could create a "symlink"
++		 * that the file system takes for a socket or a whiteout.
++		 */
++		nvap->na_mode = nfstov_mode(sp->sa_mode);
+ 	}
+ 	*pathcpp = pathcp;
+ 	*lenp = len;
+-- 
+2.56.1
+

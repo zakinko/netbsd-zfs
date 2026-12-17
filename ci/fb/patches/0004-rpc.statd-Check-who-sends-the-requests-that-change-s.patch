@@ -1,0 +1,258 @@
+From f6b3fc4713b2b12a6b4a1f100d549561232c3dcc Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:22:10 +0900
+Subject: [PATCH 4/7] rpc.statd: Check who sends the requests that change state
+
+SM_MON, SM_UNMON, SM_UNMON_ALL and SM_SIMU_CRASH are the interface of
+the local lock manager, but statd listens on every address and took
+them from anyone.  sm_check_hostname() only checks that a name is
+printable.  A remote host could have statd call back any host and
+program it named, drop the monitor entries of the lock manager, or
+advance the state and notify every monitored host.
+
+Refuse these unless they come from a loopback address or from another
+address of this host.  The lock manager finds statd through rpcbind,
+which may answer a query made on the loopback address with another
+address of the host, so loopback alone would turn the lock manager
+away.  The stack drops packets from outside that carry a local source
+address (net.inet.ip.source_address_validation and its inet6 twin).
+
+SM_NOTIFY comes from the network and names the host that restarted.
+statd passed it on to the lock manager, which then released that host's
+locks, whoever had sent it.  Require the caller to be one of the
+addresses the name resolves to.  A UDP source address can be forged,
+so this raises the bar rather than closing the hole.
+---
+ usr.sbin/rpc.statd/procs.c | 148 ++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 144 insertions(+), 4 deletions(-)
+
+diff --git a/usr.sbin/rpc.statd/procs.c b/usr.sbin/rpc.statd/procs.c
+index 70fb52e32..73a60723e 100644
+--- a/usr.sbin/rpc.statd/procs.c
++++ b/usr.sbin/rpc.statd/procs.c
+@@ -47,10 +47,14 @@
+ #include <sys/socket.h>
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
++#include <ifaddrs.h>
+ 
+ #include "statd.h"
+ 
+ static const char *from_addr(struct sockaddr *);
++static int same_addr(struct sockaddr *, struct sockaddr *);
++static int from_local(const char *, struct svc_req *);
++static int from_host(const char *, struct svc_req *);
+ 
+ static const char *
+ from_addr(struct sockaddr *saddr)
+@@ -63,6 +67,118 @@ from_addr(struct sockaddr *saddr)
+ 	return "???";
+ }
+ 
++/* same_addr --------------------------------------------------------------- */
++/*
++ * Purpose: Compare the addresses of two sockaddrs, not the ports.
++ *
++ * Returns: TRUE if they are the same address.
++ */
++
++static int
++same_addr(struct sockaddr *a, struct sockaddr *b)
++{
++	struct sockaddr_in *sina, *sinb;
++	struct sockaddr_in6 *sin6a, *sin6b;
++
++	if (a->sa_family != b->sa_family)
++		return (FALSE);
++	switch (a->sa_family) {
++	case AF_INET:
++		sina = (struct sockaddr_in *)(void *)a;
++		sinb = (struct sockaddr_in *)(void *)b;
++		return (sina->sin_addr.s_addr == sinb->sin_addr.s_addr);
++	case AF_INET6:
++		sin6a = (struct sockaddr_in6 *)(void *)a;
++		sin6b = (struct sockaddr_in6 *)(void *)b;
++		return (IN6_ARE_ADDR_EQUAL(&sin6a->sin6_addr,
++		    &sin6b->sin6_addr));
++	}
++	return (FALSE);
++}
++
++/* from_local -------------------------------------------------------------- */
++/*
++ * Purpose: Tell whether a request came from this machine.
++ *
++ * Returns: TRUE for a loopback source or an address of this host,
++ * otherwise FALSE.
++ *
++ * Notes: SM_MON, SM_UNMON, SM_UNMON_ALL and SM_SIMU_CRASH are the interface
++ * of the local lock manager.  statd listens on every address, and these
++ * were taken from anywhere: SM_MON made us call back whatever host and
++ * program the request named, and SM_SIMU_CRASH let anyone advance our state
++ * and notify every host.
++ *
++ * The lock manager asks rpcbind on the loopback address where we are, and
++ * rpcbind may answer with another address of this host, so the call does
++ * not always come from a loopback address.  A packet from outside with
++ * one of our own addresses as its source is dropped by the stack unless
++ * net.inet.ip.source_address_validation or its inet6 twin is turned off.
++ */
++
++static int
++from_local(const char *fun_name, struct svc_req *req)
++{
++	struct sockaddr *claddr;
++	struct sockaddr_in *sin;
++	struct sockaddr_in6 *sin6;
++	struct ifaddrs *ifap, *ifa;
++	int found;
++
++	claddr = (struct sockaddr *)svc_getrpccaller(req->rq_xprt)->buf;
++	switch (claddr->sa_family) {
++	case AF_INET:
++		sin = (struct sockaddr_in *)(void *)claddr;
++		if (IN_LOOPBACK(ntohl(sin->sin_addr.s_addr)))
++			return (TRUE);
++		break;
++	case AF_INET6:
++		sin6 = (struct sockaddr_in6 *)(void *)claddr;
++		if (IN6_IS_ADDR_LOOPBACK(&sin6->sin6_addr))
++			return (TRUE);
++		break;
++	}
++	found = FALSE;
++	if (getifaddrs(&ifap) == 0) {
++		for (ifa = ifap; ifa != NULL && !found; ifa = ifa->ifa_next)
++			if (ifa->ifa_addr != NULL)
++				found = same_addr(ifa->ifa_addr, claddr);
++		freeifaddrs(ifap);
++	}
++	if (!found)
++		syslog(LOG_WARNING, "%s: refused a request from %s", fun_name,
++		    from_addr(claddr));
++	return (found);
++}
++
++/* from_host --------------------------------------------------------------- */
++/*
++ * Purpose: Tell whether a request came from an address of the named host.
++ *
++ * Returns: TRUE if the caller is one of the addresses of name.
++ *
++ * Notes: SM_NOTIFY arrives from the network and names the host that
++ * restarted.  Taking the name on trust let anyone have the lock manager
++ * drop the locks of a monitored client.
++ */
++
++static int
++from_host(const char *name, struct svc_req *req)
++{
++	struct sockaddr *claddr;
++	struct addrinfo *ai, *a;
++	int found;
++
++	claddr = (struct sockaddr *)svc_getrpccaller(req->rq_xprt)->buf;
++	if (getaddrinfo(name, NULL, NULL, &ai) != 0)
++		return (FALSE);
++	found = FALSE;
++	for (a = ai; a != NULL && !found; a = a->ai_next)
++		found = same_addr(a->ai_addr, claddr);
++	freeaddrinfo(ai);
++	return (found);
++}
++
+ /* sm_check_hostname -------------------------------------------------------- */
+ /*
+  * Purpose: Check `mon_name' member of sm_name struct to ensure that the array
+@@ -158,6 +274,12 @@ struct sm_stat_res *sm_mon_1_svc(mon *arg, struct svc_req *req)
+   MonList *lp;
+   struct addrinfo *ai;
+ 
++  if (!from_local("sm_mon", req))
++  {
++    res.res_stat = stat_fail;
++    res.state = status_info->ourState;
++    return (&res);
++  }
+   if ((err = sm_check_hostname(req, arg->mon_id.mon_name)) == 0)
+   {
+     res.res_stat = stat_fail;
+@@ -258,11 +380,15 @@ static int do_unmon(HostInfo *hp, my_id *idp)
+ 		earlier call to sm_mon_1
+ */
+ 
+-struct sm_stat *sm_unmon_1_svc(mon_id *arg, struct svc_req *req __unused)
++struct sm_stat *sm_unmon_1_svc(mon_id *arg, struct svc_req *req)
+ {
+   static sm_stat res;
+   HostInfo *hp;
+ 
++  res.state = status_info->ourState;
++  if (!from_local("sm_unmon", req))
++    return (&res);
++
+   if (debug)
+   {
+     syslog(LOG_DEBUG, "un-monitor request for host %s", arg->mon_name);
+@@ -296,12 +422,16 @@ struct sm_stat *sm_unmon_1_svc(mon_id *arg, struct svc_req *req __unused)
+ 		host and program number.
+ */
+ 
+-struct sm_stat *sm_unmon_all_1_svc(my_id *arg, struct svc_req *req __unused)
++struct sm_stat *sm_unmon_all_1_svc(my_id *arg, struct svc_req *req)
+ {
+   static sm_stat res;
+   HostInfo *hp;
+   int i;
+ 
++  res.state = status_info->ourState;
++  if (!from_local("sm_unmon_all", req))
++    return (&res);
++
+   if (debug)
+   {
+     syslog(LOG_DEBUG, "unmon_all for host: %s prog: %d ver: %d proc: %d",
+@@ -333,13 +463,16 @@ struct sm_stat *sm_unmon_all_1_svc(my_id *arg, struct svc_req *req __unused)
+ 		and inform all hosts on the monitor list.
+ */
+ 
+-void *sm_simu_crash_1_svc(void *v __unused, struct svc_req *req __unused)
++void *sm_simu_crash_1_svc(void *v __unused, struct svc_req *req)
+ {
+   static char dummy;
+   int work_to_do;
+   HostInfo *hp;
+   int i;
+ 
++  if (!from_local("sm_simu_crash", req))
++    return (&dummy);
++
+   work_to_do = FALSE;
+   if (debug) syslog(LOG_DEBUG, "simu_crash called!!");
+ 
+@@ -378,7 +511,7 @@ void *sm_simu_crash_1_svc(void *v __unused, struct svc_req *req __unused)
+ 		that modify the list.
+ */
+ 
+-void *sm_notify_1_svc(stat_chge *arg, struct svc_req *req __unused)
++void *sm_notify_1_svc(stat_chge *arg, struct svc_req *req)
+ {
+   struct timeval timeout = { 20, 0 };	/* 20 secs timeout		*/
+   CLIENT *cli;
+@@ -401,6 +534,13 @@ void *sm_notify_1_svc(stat_chge *arg, struct svc_req *req __unused)
+   lp = hp->monList;
+   if (!lp) return (&dummy);	/* We know this host, but have no	*/
+ 				/* outstanding requests.		*/
++  if (!from_host(arg->mon_name, req))
++  {
++    syslog(LOG_WARNING, "notification for host %s from another address %s",
++      arg->mon_name,
++      from_addr((struct sockaddr *)svc_getrpccaller(req->rq_xprt)->buf));
++    return (&dummy);
++  }
+   pid = fork();
+   if (pid == -1)
+   {
+-- 
+2.56.1
+

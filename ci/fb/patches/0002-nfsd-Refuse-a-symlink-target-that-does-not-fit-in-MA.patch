@@ -1,0 +1,45 @@
+From 33e05485ce15305f17df5bc9bd54edc339a578e5 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:20:46 +0900
+Subject: [PATCH 2/7] nfsd: Refuse a symlink target that does not fit in
+ MAXPATHLEN
+
+nfsvno_getsymlink() rejected only targets longer than NFS_MAXPATHLEN
+(1024), so a target of exactly 1024 bytes reached VOP_SYMLINK().
+symlink(2) cannot create one, since the target has to fit in MAXPATHLEN
+with its NUL, and tmpfs_alloc_node() asserts strlen(target) < MAXPATHLEN.
+With INVARIANTS, an NFS client with write access to a directory on a
+tmpfs export could panic the server with one SYMLINK or CREATE.
+
+Reply NFSERR_NAMETOL for such a target, which NFSv2 SYMLINK, NFSv3
+SYMLINK and NFSv4 CREATE all allow.  The data is consumed first, so the
+NFSv4 CREATE parse stays in step.
+---
+ sys/fs/nfsserver/nfs_nfsdport.c | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/sys/fs/nfsserver/nfs_nfsdport.c b/sys/fs/nfsserver/nfs_nfsdport.c
+index beb16c253..a21b33a03 100644
+--- a/sys/fs/nfsserver/nfs_nfsdport.c
++++ b/sys/fs/nfsserver/nfs_nfsdport.c
+@@ -1604,6 +1604,17 @@ nfsvno_getsymlink(struct nfsrv_descript *nd, struct nfsvattr *nvap,
+ 		 */
+ 		nvap->na_mode = nfstov_mode(sp->sa_mode);
+ 	}
++	/*
++	 * The protocols allow NFS_MAXPATHLEN bytes, but a target has to
++	 * fit in MAXPATHLEN with its NUL, as symlink(2) requires.
++	 * tmpfs_alloc_node() asserts that.
++	 */
++	if (len >= MAXPATHLEN) {
++		free(pathcp, M_TEMP);
++		nd->nd_repstat = NFSERR_NAMETOL;
++		NFSEXITCODE2(0, nd);
++		return (0);
++	}
+ 	*pathcpp = pathcp;
+ 	*lenp = len;
+ 	NFSEXITCODE2(0, nd);
+-- 
+2.56.1
+

@@ -1,0 +1,163 @@
+From e4594019bf2f6f8e9517bef8a24a178f2313e241 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:23:02 +0900
+Subject: [PATCH 5/7] nlm: Take NLM_SM_NOTIFY only from this host
+
+nlm_host_monitor() asks rpc.statd to call NLM_SM_NOTIFY on "localhost"
+when a monitored host restarts, but nlm_register_services() puts NLM_SM
+on the same transports as the versions the clients use, every address
+rpc.lockd hands it, and nlm_sm_notify() did not look at who called.
+The sysid that selects the host is handed out from 1 upwards, so any
+remote host could have the locks of another client released by
+guessing it.
+
+Ignore the call unless it comes from a loopback address or from another
+address of this host.  rpc.statd finds the lock manager through
+rpcbind, which may answer a query made on the loopback address with
+another address of the host, so loopback alone would turn away the real
+notifications.  The stack drops packets from outside that carry a local
+source address (net.inet.ip.source_address_validation and its inet6
+twin).  Registering NLM_SM only on a loopback transport would need
+rpc.lockd to open and pass a separate socket for it.
+---
+ sys/modules/nfslockd/Makefile |  2 +-
+ sys/nlm/nlm.h                 |  2 +-
+ sys/nlm/nlm_prot_impl.c       | 60 ++++++++++++++++++++++++++++++++++-
+ sys/nlm/nlm_prot_server.c     |  2 +-
+ 4 files changed, 62 insertions(+), 4 deletions(-)
+
+diff --git a/sys/modules/nfslockd/Makefile b/sys/modules/nfslockd/Makefile
+index 20cbe1d02..a6f0c9bc4 100644
+--- a/sys/modules/nfslockd/Makefile
++++ b/sys/modules/nfslockd/Makefile
+@@ -8,6 +8,6 @@ SRCS=	vnode_if.h \
+ 	nlm_prot_svc.c \
+ 	nlm_prot_xdr.c \
+ 	sm_inter_xdr.c
+-SRCS+=	opt_inet6.h opt_nfs.h
++SRCS+=	opt_inet.h opt_inet6.h opt_nfs.h
+ 
+ .include <bsd.kmod.mk>
+diff --git a/sys/nlm/nlm.h b/sys/nlm/nlm.h
+index 5dd9f7af1..2290dbf08 100644
+--- a/sys/nlm/nlm.h
++++ b/sys/nlm/nlm.h
+@@ -146,7 +146,7 @@ extern void nlm_cancel_wait(struct vnode *vp);
+ /*
+  * Called when a host restarts.
+  */
+-extern void nlm_sm_notify(nlm_sm_status *argp);
++extern void nlm_sm_notify(nlm_sm_status *argp, struct svc_req *rqstp);
+ 
+ /*
+  * Implementation for lock testing RPCs. If the request was handled
+diff --git a/sys/nlm/nlm_prot_impl.c b/sys/nlm/nlm_prot_impl.c
+index e5925436f..ca3643709 100644
+--- a/sys/nlm/nlm_prot_impl.c
++++ b/sys/nlm/nlm_prot_impl.c
+@@ -27,9 +27,11 @@
+  * SUCH DAMAGE.
+  */
+ 
++#include "opt_inet.h"
+ #include "opt_inet6.h"
+ 
+ #include <sys/param.h>
++#include <sys/epoch.h>
+ #include <sys/fail.h>
+ #include <sys/fcntl.h>
+ #include <sys/kernel.h>
+@@ -52,6 +54,8 @@
+ #include <sys/unistd.h>
+ #include <sys/vnode.h>
+ 
++#include <netinet/in.h>
++
+ #include <nfs/nfsproto.h>
+ #include <nfs/nfs_lock.h>
+ 
+@@ -1725,13 +1729,67 @@ sys_nlm_syscall(struct thread *td, struct nlm_syscall_args *uap)
+  * NLM implementation details, called from the RPC stubs.
+  */
+ 
++/*
++ * Tell whether an address is this host's: a loopback address or one
++ * configured here.  A packet from outside that carries one of our own
++ * addresses as its source is dropped by the stack, unless
++ * net.inet.ip.source_address_validation or its inet6 twin is turned off.
++ */
++static bool
++nlm_addr_is_local(const struct sockaddr *sa)
++{
++#ifdef INET
++	struct epoch_tracker et;
++	struct in_addr in;
++#endif
++#ifdef INET6
++	struct in6_addr in6;
++#endif
++	bool local;
++
++	local = false;
++	switch (sa->sa_family) {
++#ifdef INET
++	case AF_INET:
++		in = ((const struct sockaddr_in *)sa)->sin_addr;
++		if (IN_LOOPBACK(ntohl(in.s_addr)))
++			return (true);
++		NET_EPOCH_ENTER(et);
++		local = in_localip(in);
++		NET_EPOCH_EXIT(et);
++		break;
++#endif
++#ifdef INET6
++	case AF_INET6:
++		in6 = ((const struct sockaddr_in6 *)sa)->sin6_addr;
++		local = IN6_IS_ADDR_LOOPBACK(&in6) || in6_localip(&in6);
++		break;
++#endif
++	}
++	return (local);
++}
++
+ void
+-nlm_sm_notify(struct nlm_sm_status *argp)
++nlm_sm_notify(struct nlm_sm_status *argp, struct svc_req *rqstp)
+ {
+ 	uint32_t sysid;
+ 	struct nlm_host *host;
+ 
+ 	NLM_DEBUG(3, "nlm_sm_notify(): mon_name = %s\n", argp->mon_name);
++
++	/*
++	 * Only our own rpc.statd sends this, to "localhost" as
++	 * nlm_host_monitor() asked it to.  NLM_SM is registered on every
++	 * address along with the other versions, and the sysid in priv is
++	 * a small integer, so this let anyone have the locks of a client
++	 * released by naming its sysid.  rpc.statd finds us through
++	 * rpcbind, which may answer it with another address of this host
++	 * than the loopback one, so any local address has to do.
++	 */
++	if (!nlm_addr_is_local(svc_getrpccaller(rqstp))) {
++		NLM_DEBUG(1, "NLM: ignored SM_NOTIFY not from this host\n");
++		return;
++	}
+ 	memcpy(&sysid, &argp->priv, sizeof(sysid));
+ 	host = nlm_find_host_by_sysid(sysid);
+ 	if (host) {
+diff --git a/sys/nlm/nlm_prot_server.c b/sys/nlm/nlm_prot_server.c
+index d3bbf6ea7..643e70c81 100644
+--- a/sys/nlm/nlm_prot_server.c
++++ b/sys/nlm/nlm_prot_server.c
+@@ -120,7 +120,7 @@ nlm_convert_to_nlm4_res(struct nlm4_res *dst, struct nlm_res *src)
+ bool_t
+ nlm_sm_notify_0_svc(struct nlm_sm_status *argp, void *result, struct svc_req *rqstp)
+ {
+-	nlm_sm_notify(argp);
++	nlm_sm_notify(argp, rqstp);
+ 
+ 	return (TRUE);
+ }
+-- 
+2.56.1
+

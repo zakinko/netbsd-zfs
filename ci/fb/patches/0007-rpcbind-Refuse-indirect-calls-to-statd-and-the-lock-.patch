@@ -1,0 +1,42 @@
+From b437f6630e61433b94d1021696434be538464d58 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:24:06 +0900
+Subject: [PATCH 7/7] rpcbind: Refuse indirect calls to statd and the lock
+ manager
+
+rpc.statd now takes SM_MON, SM_UNMON, SM_UNMON_ALL and SM_SIMU_CRASH
+only from this host, and the lock manager takes NLM_SM_NOTIFY only from
+this host.  rpcbind forwards PMAPPROC_CALLIT and RPCBPROC_CALLIT to the
+service itself, so the forwarded call arrives from this host and a
+remote host could get past those checks by sending it through rpcbind.
+Deny SM_PROG and NLM_PROG in check_callit(), as is done for MOUNTPROG
+and NFS_PROGRAM.
+---
+ usr.sbin/rpcbind/security.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/usr.sbin/rpcbind/security.c b/usr.sbin/rpcbind/security.c
+index d345ffb51..b3404fed3 100644
+--- a/usr.sbin/rpcbind/security.c
++++ b/usr.sbin/rpcbind/security.c
+@@ -20,6 +20,8 @@
+ #include <rpcsvc/mount.h>
+ #include <rpcsvc/rquota.h>
+ #include <rpcsvc/nfs_prot.h>
++#include <rpcsvc/nlm_prot.h>
++#include <rpcsvc/sm_inter.h>
+ #include <rpcsvc/yp.h>
+ #include <rpcsvc/ypclnt.h>
+ #include <rpcsvc/yppasswd.h>
+@@ -259,6 +261,8 @@ check_callit(SVCXPRT *xprt, struct r_rmtcall_args *args, int versnum __unused)
+ 	case YPPASSWDPROG:
+ 	case NFS_PROGRAM:
+ 	case RQUOTAPROG:
++	case SM_PROG:
++	case NLM_PROG:
+ 		goto deny;
+ 	case YPPROG:
+ 		switch (args->rmt_proc) {
+-- 
+2.56.1
+

@@ -1,0 +1,49 @@
+name: freebsd-nfs-check
+on:
+  push:
+    branches: [fbsd-nfs-check]
+concurrency:
+  group: fbsd-nfs
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - name: freebsd main db20829f2acf with 0001-0007
+        run: |
+          set -e
+          mkdir ci/fb/src && cd ci/fb/src
+          git init -q && git remote add origin https://github.com/freebsd/freebsd-src.git
+          git fetch -q --depth 1 origin db20829f2acffc74ff01e6f31bf68fec0be557fa
+          git checkout -q FETCH_HEAD
+          git -c user.name=ci -c user.email=ci@localhost am -q ../patches/*.patch
+          git log --oneline -8
+          rm -rf .git
+      - name: build in the guest
+        uses: vmactions/freebsd-vm@v1
+        with:
+          release: "15.2"
+          mem: 12288
+          cpu: 4
+          usesh: true
+          sync: rsync
+          run: sh ci/fb/guest.sh build 2>&1 | tee ci/fb/build.out
+      - name: reboot into the patched kernel
+        run: |
+          ssh freebsd 'shutdown -r now' || true
+          sleep 40
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 freebsd 'uname -v; sysctl -n kern.bootfile' && break; sleep 10; done
+      - name: test the patched kernel and daemons
+        run: ssh freebsd "sh $GITHUB_WORKSPACE/ci/fb/guest.sh test" 2>&1 | tee test.out
+      - name: collect the build summary
+        if: always()
+        run: ssh freebsd "cat $GITHUB_WORKSPACE/ci/fb/build.out" > build.out 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fbsd-nfs
+          path: |
+            build.out
+            test.out

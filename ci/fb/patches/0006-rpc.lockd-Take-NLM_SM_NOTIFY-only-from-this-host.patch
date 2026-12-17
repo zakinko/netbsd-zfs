@@ -1,0 +1,107 @@
+From e5535b2901720deea052d644f57c5f1274e3f693 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:23:51 +0900
+Subject: [PATCH 6/7] rpc.lockd: Take NLM_SM_NOTIFY only from this host
+
+When rpc.lockd runs without the kernel NLM, it asks rpc.statd to call
+NLM_SM_NOTIFY on "localhost", but the program is registered on every
+address and nlm_sm_notify_0_svc() released the locks of whatever host a
+caller named.  Ignore the call unless it comes from a loopback address
+or from another address of this host, as the kernel NLM now does.
+---
+ usr.sbin/rpc.lockd/lock_proc.c | 54 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 53 insertions(+), 1 deletion(-)
+
+diff --git a/usr.sbin/rpc.lockd/lock_proc.c b/usr.sbin/rpc.lockd/lock_proc.c
+index b720be7db..b64ec0c47 100644
+--- a/usr.sbin/rpc.lockd/lock_proc.c
++++ b/usr.sbin/rpc.lockd/lock_proc.c
+@@ -45,6 +45,7 @@ __RCSID("$NetBSD: lock_proc.c,v 1.7 2000/10/11 20:23:56 is Exp $");
+ #include <netinet/in.h>
+ #include <arpa/inet.h>
+ 
++#include <ifaddrs.h>
+ #include <netdb.h>
+ #include <stdio.h>
+ #include <string.h>
+@@ -68,6 +69,7 @@ __RCSID("$NetBSD: lock_proc.c,v 1.7 2000/10/11 20:23:56 is Exp $");
+ static void	log_from_addr(const char *, struct svc_req *);
+ static void	log_netobj(netobj *obj);
+ static int	addrcmp(struct sockaddr *, struct sockaddr *);
++static int	from_local(struct sockaddr *);
+ 
+ /* log_from_addr ----------------------------------------------------------- */
+ /*
+@@ -90,6 +92,47 @@ log_from_addr(const char *fun_name, struct svc_req *req)
+ 	syslog(LOG_DEBUG, "%s from %s", fun_name, hostname_buf);
+ }
+ 
++/* from_local ------------------------------------------------------------ */
++/*
++ * Purpose:	Tell whether an address is this host's
++ * Returns:	1 for a loopback address or an address of this host,
++ *		otherwise 0
++ * Notes:	rpcbind may answer a query made on the loopback address
++ *		with another address of the host, so a local caller does
++ *		not always come from a loopback one.  The stack drops
++ *		packets from outside with a local source address unless
++ *		net.inet.ip.source_address_validation is turned off.
++ */
++static int
++from_local(struct sockaddr *addr)
++{
++	struct ifaddrs *ifap, *ifa;
++	int found;
++
++	switch (addr->sa_family) {
++	case AF_INET:
++		if (IN_LOOPBACK(ntohl(
++		    ((struct sockaddr_in *)addr)->sin_addr.s_addr)))
++			return (1);
++		break;
++	case AF_INET6:
++		if (IN6_IS_ADDR_LOOPBACK(
++		    &((struct sockaddr_in6 *)addr)->sin6_addr))
++			return (1);
++		break;
++	default:
++		return (0);
++	}
++	found = 0;
++	if (getifaddrs(&ifap) == 0) {
++		for (ifa = ifap; ifa != NULL && !found; ifa = ifa->ifa_next)
++			if (ifa->ifa_addr != NULL)
++				found = addrcmp(ifa->ifa_addr, addr) == 0;
++		freeifaddrs(ifap);
++	}
++	return (found);
++}
++
+ /* log_netobj ----------------------------------------------------------- */
+ /*
+  * Purpose:	Log a netobj
+@@ -1318,11 +1361,20 @@ nlm4_free_all_4_svc(struct nlm4_notify *arg __unused, struct svc_req *rqstp)
+ /*
+  * Purpose:	called by rpc.statd when a monitored host state changes.
+  * Returns:	Nothing
++ * Notes:	Only the local rpc.statd calls this, on "localhost".  NLM_SM
++ *		is registered on the network along with the other versions,
++ *		and this took the word of anyone that a host had restarted.
+  */
+ void *
+-nlm_sm_notify_0_svc(struct nlm_sm_status *arg, struct svc_req *rqstp __unused)
++nlm_sm_notify_0_svc(struct nlm_sm_status *arg, struct svc_req *rqstp)
+ {
+ 	static char dummy;
++
++	if (!from_local(getrpcaddr(rqstp))) {
++		syslog(LOG_WARNING, "nlm_sm_notify: ignored a request "
++		    "not from this host");
++		return (&dummy);
++	}
+ 	notify(arg->mon_name, arg->state);
+ 	return (&dummy);
+ }
+-- 
+2.56.1
+
