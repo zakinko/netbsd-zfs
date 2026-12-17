@@ -63,7 +63,7 @@ set -x
 # print what it said about them.
 run_fs() {
 	rm -f $L/logs/FileLog
-	/usr/pkg/libexec/openafs/fileserver </dev/null >/dev/null 2>&1 &
+	${FS:-/usr/pkg/libexec/openafs/fileserver} </dev/null >/dev/null 2>&1 &
 	pid=$!
 	i=0
 	until grep -q 'File Server started' $L/logs/FileLog 2>/dev/null; do
@@ -77,32 +77,31 @@ run_fs() {
 
 run_fs "pkgsrc binary $(pkg_info -e openafs)"
 
-# --- zakinko/openafs, built from source -----------------------------------
+# --- zakinko/openafs vicep-mounts-ps3, built from source ----------------
+# master has no NetBSD 11 sysname; take pkgsrc's patches for it.
+pkg_add git autoconf automake libtool gmake bison flex perl
 ftp -o /var/pkgsrc.tar.gz https://cdn.netbsd.org/pub/pkgsrc/current/pkgsrc.tar.gz
-tar -xzf /var/pkgsrc.tar.gz -C /usr
-ftp -o /var/pz.tar.gz https://github.com/zakinko/pkgsrc-zakinko/archive/refs/heads/main.tar.gz
-mkdir -p /usr/pkgsrc/zakinko
-tar -xzf /var/pz.tar.gz -C /var
-cp -R /var/pkgsrc-zakinko-main/openafs /usr/pkgsrc/zakinko/
-cd /usr/pkgsrc/zakinko/openafs
-grep -n 'PKGREVISION' Makefile
-grep partition distinfo
-# pkgsrc refuses to build with PKG_PATH set.
-BINSITE=${PKG_PATH%/All}
-unset PKG_PATH
-make MAKE_JOBS=4 DEPENDS_TARGET=bin-install BINPKG_SITES="$BINSITE" \
-    PKG_DEVELOPER=yes package > /var/build.log 2>&1 || { tail -60 /var/build.log; exit 1; }
-tail -3 /var/build.log
-grep -c getmntinfo work/openafs-*/src/vol/partition.c
-bos shutdown localhost -wait -localauth
-pkg_delete openafs
-PKG_PATH=$BINSITE/All pkg_add /usr/pkgsrc/packages/All/openafs-1.8.16.1nb1.tgz
-pkg_info -I openafs
-bos startup localhost -localauth
-sleep 10
+tar -xzf /var/pkgsrc.tar.gz -C /usr pkgsrc/filesystems/openafs
+git clone -q --depth 1 -b vicep-mounts-ps3 https://github.com/zakinko/openafs.git /var/oafs
+cd /var/oafs
+git log -1 --format='%h %s'
+for p in /usr/pkgsrc/filesystems/openafs/patches/patch-src_c[fo]*; do
+	patch -f -p0 -s -i $p </dev/null
+done
+./regen.sh -q >/dev/null
+./configure --prefix=/usr/pkg --sysconfdir=/usr/pkg/etc --localstatedir=/var \
+    --disable-kernel-module --disable-gtx > /var/configure.log 2>&1 ||
+    { tail -40 /var/configure.log; exit 1; }
+grep -n getmntinfo /var/configure.log
+grep GETMNTINFO src/config/afsconfig.h
+gmake -j4 -k > /var/build.log 2>&1 || true
+grep -E 'partition\.c:[0-9]+' /var/build.log || echo "no diagnostics from partition.c"
+nm -u src/viced/partition.o | grep getmntinfo
+FS=/var/oafs/src/viced/fileserver
+ls -l $FS
 
-run_fs "zakinko/openafs $(pkg_info -e openafs)"
+run_fs "zakinko/openafs vicep-mounts-ps3"
 
 # A read-only mount is still skipped.
 umount /vicepb && mount -o ro /dev/vnd0d /vicepb
-run_fs "zakinko/openafs, /vicepb mounted read-only"
+run_fs "zakinko/openafs vicep-mounts-ps3, /vicepb mounted read-only"

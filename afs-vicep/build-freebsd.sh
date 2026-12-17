@@ -6,13 +6,14 @@
 set -ex
 uname -a
 pkg install -y git autoconf automake libtool gmake perl5 bison flex pkgconf >/dev/null
-git clone -q --depth 1 -b vicep-mounts https://github.com/zakinko/openafs.git /var/oafs
+git clone -q --depth 1 -b vicep-mounts-ps3 https://github.com/zakinko/openafs.git /var/oafs
 cd /var/oafs
 git log -1 --format='%h %s'
 ./regen.sh -q >/dev/null
 ./configure --disable-kernel-module --enable-namei-fileserver --disable-gtx \
     > /var/configure.log 2>&1 || { tail -40 /var/configure.log; exit 1; }
 grep -E '^(SYS_NAME|AFS_SYSNAME)' /var/configure.log src/config/Makefile.config 2>/dev/null | head -3 || true
+grep -n getmntinfo /var/configure.log; grep GETMNTINFO src/config/afsconfig.h || true
 # -k: the build of master stops later in src/tests (write-ro-file
 # defines __progname, which FreeBSD 14's crt1.o also does); that is
 # not this change, so build on past it and look at what we need.

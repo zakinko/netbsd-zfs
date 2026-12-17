@@ -53,11 +53,12 @@ jobs:
           set -x
           sw_vers; uname -a
           brew install autoconf automake libtool >/dev/null
-          git clone -q --depth 1 -b vicep-mounts https://github.com/zakinko/openafs.git oafs
+          git clone -q --depth 1 -b vicep-mounts-ps3 https://github.com/zakinko/openafs.git oafs
           cd oafs
           ./regen.sh -q >/dev/null 2>&1
           ./configure --disable-kernel-module > configure.log 2>&1 || { tail -30 configure.log; exit 1; }
           grep '^SYS_NAME' src/config/Makefile.config
+          grep -n getmntinfo configure.log; grep GETMNTINFO src/config/afsconfig.h || true
           # Only what src/vol needs; the whole userland takes too long here.
           make -j3 -k vol > build.log 2>&1 || true
           grep -n 'Error [0-9]' build.log | head
