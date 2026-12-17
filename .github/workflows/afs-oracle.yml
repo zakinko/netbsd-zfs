@@ -13,7 +13,7 @@ on:
     inputs:
       zfs_ref:
         description: zakinko/zfs commit to build
-        default: e0c72cdf3bb9d9517ad3f7bb63e1abad5510e47d
+        default: 2b5492cd0248dc6cf43a1b51764470e57c86a242
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -41,7 +41,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: zakinko/zfs
-          ref: ${{ inputs.zfs_ref || 'e0c72cdf3bb9d9517ad3f7bb63e1abad5510e47d' }}
+          ref: ${{ inputs.zfs_ref || '2b5492cd0248dc6cf43a1b51764470e57c86a242' }}
           path: zfs
       - uses: vmactions/freebsd-vm@v1
         with:

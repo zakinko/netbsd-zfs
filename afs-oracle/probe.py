@@ -226,7 +226,8 @@ class AFS:
 # AFS right -> FreeBSD setfacl letters (DESIGN.md 2026-12-11, section 3).
 # k and A-H have no counterpart in this ZFS; they are dropped.
 DIRBITS = {"l": "rxacs", "i": "wp", "d": "D", "a": "C"}
-FILEBITS = {"l": "ac", "r": "rxaRcs", "d": "d", "w": "wpAW"}
+# A file's status (read_attributes) comes from r alone, as CHK_FETCHSTATUS.
+FILEBITS = {"l": "c", "r": "rxaRcs", "d": "d", "w": "wpAW"}
 
 
 def zfs_perms(rights, table):
