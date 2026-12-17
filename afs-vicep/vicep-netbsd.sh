@@ -97,11 +97,14 @@ grep GETMNTINFO src/config/afsconfig.h
 gmake -j4 -k > /var/build.log 2>&1 || true
 grep -E 'partition\.c:[0-9]+' /var/build.log || echo "no diagnostics from partition.c"
 nm -u src/viced/partition.o | grep getmntinfo
-# Install into a staging root; the tree's own binaries look for the
-# shared libraries where they will be installed, not where they are built.
-gmake install DESTDIR=/var/oafsroot > /var/install.log 2>&1 || tail -20 /var/install.log
-export LD_LIBRARY_PATH=/var/oafsroot/usr/pkg/lib
-FS=/var/oafsroot/usr/pkg/libexec/openafs/fileserver
+# The fileserver links against shared libraries that are not installed;
+# point the run-time linker at where the build left them.  (Installing
+# would build src/tests, which does not link on NetBSD: __progname.)
+LD_LIBRARY_PATH=$(find /var/oafs -name 'lib*.so.*' -type f | xargs -n1 dirname | sort -u | paste -sd: -)
+export LD_LIBRARY_PATH
+echo "$LD_LIBRARY_PATH"
+FS=/var/oafs/src/viced/fileserver
+ldd $FS
 ls -l $FS
 strings $FS | grep -E "^/(usr|var)/.*openafs" | sort -u | head
 
