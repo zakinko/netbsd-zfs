@@ -1,0 +1,48 @@
+name: openbsd-nfs-check
+on:
+  push:
+    branches: [obsd-nfs-check]
+  workflow_dispatch:
+concurrency:
+  group: obsd-nfs
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - name: openbsd src a1b4d73 with the six patches
+        run: |
+          set -e
+          git clone -q --filter=blob:none --no-checkout https://github.com/openbsd/src.git ci/obsd-nfs/src
+          cd ci/obsd-nfs/src
+          git sparse-checkout set --cone sys sbin/mountd usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/portmap regress/sys/nfs
+          git checkout -q a1b4d73c3c937d713b2b863237d0e226251355f2
+          patch -f -p0 -F0 --verbose -i ../openbsd-nfs-sec-2026-12-18.diff </dev/null | grep -E '^(Hunk|patching)'
+          # test only: tmpfs in GENERIC, so the 1024 byte target reaches tmpfs on the patched kernel
+          sed -i 's/^#option[[:space:]]*TMPFS/option\t\tTMPFS/' sys/conf/GENERIC
+          grep -n TMPFS sys/conf/GENERIC
+          find . -name '*.orig' -o -name '*.rej'
+          rm -rf .git
+      - name: build in the guest
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "8.0"
+          mem: 6144
+          cpu: 4
+          usesh: true
+          sync: rsync
+          run: sh ci/obsd-nfs/guest.sh build
+      - name: reboot into the patched kernel
+        run: |
+          ssh openbsd 'shutdown -r now' || true
+          sleep 30
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
+      - name: test the patched kernel and daemons
+        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obsd-nfs/guest.sh test" 2>&1 | tee test.out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obsd-nfs
+          path: test.out

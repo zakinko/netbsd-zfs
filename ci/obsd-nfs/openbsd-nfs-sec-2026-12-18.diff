@@ -1,0 +1,308 @@
+diff --git sbin/mountd/mountd.c sbin/mountd/mountd.c
+index a64e55292..278f2e308 100644
+--- sbin/mountd/mountd.c
++++ sbin/mountd/mountd.c
+@@ -917,7 +917,12 @@ mntsrv(struct svc_req *rqstp, SVCXPRT *transp)
+ 			svcerr_weakauth(transp);
+ 			return;
+ 		}
+-		if (!svc_getargs(transp, xdr_dir, dirpath)) {
++		/*
++		 * xdr_dir() stores RPCMNT_PATHLEN bytes and a NUL, one more
++		 * than dirpath[PATH_MAX] holds; decode into rpcpath as
++		 * RPCMNT_MOUNT does.
++		 */
++		if (!svc_getargs(transp, xdr_dir, rpcpath)) {
+ 			svcerr_decode(transp);
+ 			return;
+ 		}
+@@ -925,8 +930,8 @@ mntsrv(struct svc_req *rqstp, SVCXPRT *transp)
+ 			syslog(LOG_ERR, "Can't send reply");
+ 		hp = gethostbyaddr((caddr_t)&saddr, sizeof(saddr), AF_INET);
+ 		if (hp)
+-			del_mlist(hp->h_name, dirpath);
+-		del_mlist(inet_ntoa(transp->xp_raddr.sin_addr), dirpath);
++			del_mlist(hp->h_name, rpcpath);
++		del_mlist(inet_ntoa(transp->xp_raddr.sin_addr), rpcpath);
+ 		return;
+ 	case RPCMNT_UMNTALL:
+ 		if (sport >= IPPORT_RESERVED) {
+diff --git sys/nfs/nfs_serv.c sys/nfs/nfs_serv.c
+index 27baa960b..25d7320db 100644
+--- sys/nfs/nfs_serv.c
++++ sys/nfs/nfs_serv.c
+@@ -1959,6 +1959,19 @@ nfsrv_symlink(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 		error = EEXIST;
+ 		goto out;
+ 	}
++	/*
++	 * The protocols allow NFS_MAXPATHLEN bytes, but a target has to
++	 * fit in MAXPATHLEN with its NUL, as symlink(2) requires;
++	 * tmpfs_alloc_node() asserts that.
++	 */
++	if (len2 >= MAXPATHLEN) {
++		vrele(nd.ni_startdir);
++		pool_put(&namei_pool, nd.ni_cnd.cn_pnbuf);
++		VOP_ABORTOP(nd.ni_dvp, &nd.ni_cnd);
++		vput(nd.ni_dvp);
++		error = ENAMETOOLONG;
++		goto out;
++	}
+ 	error = VOP_SYMLINK(nd.ni_dvp, &nd.ni_vp, &nd.ni_cnd, &va, pathcp);
+ 	if (error)
+ 		vrele(nd.ni_startdir);
+@@ -2378,7 +2391,7 @@ nfsrv_readdir(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	if (v3)
+ 		error = getret = VOP_GETATTR(vp, &at, cred, procp);
+ 	if (!error)
+-		error = nfsrv_access(vp, VEXEC, cred, rdonly, procp, 0);
++		error = nfsrv_access(vp, VREAD, cred, rdonly, procp, 0);
+ 	if (error) {
+ 		vput(vp);
+ 		if (nfsm_reply(nfsd, slp, mrq, &mb, error,
+@@ -2593,7 +2606,7 @@ nfsrv_readdirplus(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	}
+ 	error = getret = VOP_GETATTR(vp, &at, cred, procp);
+ 	if (!error)
+-		error = nfsrv_access(vp, VEXEC, cred, rdonly, procp, 0);
++		error = nfsrv_access(vp, VREAD, cred, rdonly, procp, 0);
+ 	if (error) {
+ 		vput(vp);
+ 		if (nfsm_reply(nfsd, slp, mrq, &mb, error,
+diff --git usr.sbin/portmap/portmap.c usr.sbin/portmap/portmap.c
+index e52ac0346..cdcbe8ff7 100644
+--- usr.sbin/portmap/portmap.c
++++ usr.sbin/portmap/portmap.c
+@@ -651,6 +651,8 @@ reap(int signo)
+ #define	MOUNTPROG		((u_long) 100005)
+ #define	YPXPROG			((u_long) 100069)
+ #define	YPPROG			((u_long) 100004)
++#define	NLMPROG			((u_long) 100021)
++#define	SMPROG			((u_long) 100024)
+ #define	YPPROC_DOMAIN_NONACK	((u_long) 2)
+ #define	MOUNTPROC_MNT		((u_long) 1)
+ #define XXXPROC_NOP		((u_long) 0)
+@@ -658,9 +660,16 @@ reap(int signo)
+ int
+ check_callit(struct sockaddr_in *addr, u_long prog, u_long aproc)
+ {
++	/*
++	 * The call is forwarded from the address get_myaddress() returns,
++	 * which is lo0's, so statd and lockd would take it for one from
++	 * this host.
++	 */
+ 	if ((prog == PMAPPROG && aproc != XXXPROC_NOP) ||
+ 	    (prog == NFSPROG && aproc != XXXPROC_NOP) ||
+ 	    (prog == YPXPROG && aproc != XXXPROC_NOP) ||
++	    (prog == NLMPROG && aproc != XXXPROC_NOP) ||
++	    (prog == SMPROG && aproc != XXXPROC_NOP) ||
+ 	    (prog == MOUNTPROG && aproc == MOUNTPROC_MNT) ||
+ 	    (prog == YPPROG && aproc != YPPROC_DOMAIN_NONACK)) {
+ 		syslog(LOG_WARNING,
+diff --git usr.sbin/rpc.lockd/procs.c usr.sbin/rpc.lockd/procs.c
+index daafeea13..d8b20f0e3 100644
+--- usr.sbin/rpc.lockd/procs.c
++++ usr.sbin/rpc.lockd/procs.c
+@@ -1132,6 +1132,19 @@ void *
+ nlm_sm_notify_0_svc(struct nlm_sm_status *arg, struct svc_req *rqstp)
+ {
+ 	static char dummy;
++	struct sockaddr_in *sin = svc_getcaller(rqstp->rq_xprt);
++
++	/*
++	 * Only our own statd calls this, on "localhost".  It is registered
++	 * on every address with the rest of the program, and took the word
++	 * of anyone that a client had restarted and released its locks.
++	 */
++	if ((ntohl(sin->sin_addr.s_addr) >> IN_CLASSA_NSHIFT) !=
++	    IN_LOOPBACKNET) {
++		syslog(LOG_WARNING, "nlm_sm_notify: refused a request from %s",
++		    inet_ntoa(sin->sin_addr));
++		return &dummy;
++	}
+ 	notify(arg->mon_name, arg->state);
+ 	return &dummy;
+ }
+diff --git usr.sbin/rpc.statd/procs.c usr.sbin/rpc.statd/procs.c
+index 54a0a5e3b..b5be1430d 100644
+--- usr.sbin/rpc.statd/procs.c
++++ usr.sbin/rpc.statd/procs.c
+@@ -33,6 +33,12 @@
+  *
+  */
+ 
++#include <sys/types.h>
++#include <sys/socket.h>
++
++#include <netinet/in.h>
++#include <arpa/inet.h>
++
+ #include <errno.h>
+ #include <netdb.h>
+ #include <stdio.h>
+@@ -46,6 +52,53 @@
+ 
+ #include "statd.h"
+ 
++/* from_localhost ---------------------------------------------------------- */
++/*
++ * Purpose:	Tell whether a request came from this machine
++ * Returns:	TRUE for a loopback source, otherwise logs and returns FALSE
++ * Notes:	SM_MON, SM_UNMON, SM_UNMON_ALL and SM_SIMU_CRASH are the
++ *		interface of the local lock manager, which calls us on
++ *		"localhost".  statd listens on every address, and these
++ *		took requests from anywhere: SM_MON made it call back any
++ *		host named in the request, and SM_SIMU_CRASH let anyone
++ *		advance our state and notify every monitored host.
++ */
++static int
++from_localhost(const char *fun_name, struct svc_req *req)
++{
++	struct sockaddr_in *sin = svc_getcaller(req->rq_xprt);
++
++	if ((ntohl(sin->sin_addr.s_addr) >> IN_CLASSA_NSHIFT) ==
++	    IN_LOOPBACKNET)
++		return (TRUE);
++	syslog(LOG_WARNING, "%s: refused a request from %s", fun_name,
++	    inet_ntoa(sin->sin_addr));
++	return (FALSE);
++}
++
++/* from_host --------------------------------------------------------------- */
++/*
++ * Purpose:	Tell whether a request came from an address of the named host
++ * Returns:	TRUE if the caller is one of the addresses of name
++ * Notes:	SM_NOTIFY arrives from the network and names the host that
++ *		restarted.  Taking the name on trust let anyone have the
++ *		locks of a monitored client released.
++ */
++static int
++from_host(const char *name, struct svc_req *req)
++{
++	struct sockaddr_in *sin = svc_getcaller(req->rq_xprt);
++	struct hostent *hp;
++	char **ap;
++
++	if ((hp = gethostbyname(name)) == NULL || hp->h_addrtype != AF_INET)
++		return (FALSE);
++	for (ap = hp->h_addr_list; *ap != NULL; ap++)
++		if (memcmp(*ap, &sin->sin_addr, sizeof(sin->sin_addr)) == 0)
++			return (TRUE);
++	return (FALSE);
++}
++
+ /* sm_stat_1 --------------------------------------------------------------- */
+ /*
+  * Purpose:	RPC call to enquire if a host can be monitored
+@@ -89,6 +142,11 @@ sm_mon_1_svc(mon *arg, struct svc_req *req)
+ 	HostInfo *hp, h;
+ 	MonList *lp;
+ 
++	res.res_stat = stat_fail;	/* Assume fail until set otherwise */
++	res.state = status_info.ourState;
++	if (!from_localhost("sm_mon", req))
++		return (&res);
++
+ 	NO_ALARM;
+ 	if (debug) {
+ 		syslog(LOG_DEBUG, "monitor request for host %s",
+@@ -97,8 +155,6 @@ sm_mon_1_svc(mon *arg, struct svc_req *req)
+ 		    arg->mon_id.my_id.my_name, arg->mon_id.my_id.my_prog,
+ 		    arg->mon_id.my_id.my_vers, arg->mon_id.my_id.my_proc);
+ 	}
+-	res.res_stat = stat_fail;	/* Assume fail until set otherwise */
+-	res.state = status_info.ourState;
+ 
+ 	/*
+ 	 * Find existing host entry, or create one if not found.  If
+@@ -187,6 +243,10 @@ sm_unmon_1_svc(mon_id *arg, struct svc_req *req)
+ 	static sm_stat res;
+ 	HostInfo *hp, h;
+ 
++	res.state = status_info.ourState;
++	if (!from_localhost("sm_unmon", req))
++		return (&res);
++
+ 	NO_ALARM;
+ 	if (debug) {
+ 		syslog(LOG_DEBUG, "un-monitor request for host %s",
+@@ -225,6 +285,10 @@ sm_unmon_all_1_svc(my_id *arg, struct svc_req *req)
+ {
+ 	static sm_stat res;
+ 
++	res.state = status_info.ourState;
++	if (!from_localhost("sm_unmon_all", req))
++		return (&res);
++
+ 	NO_ALARM;
+ 	if (debug) {
+ 		syslog(LOG_DEBUG,
+@@ -232,7 +296,7 @@ sm_unmon_all_1_svc(my_id *arg, struct svc_req *req)
+ 		    arg->my_name, arg->my_prog, arg->my_vers, arg->my_proc);
+ 	}
+ 
+-	unmon_hosts();
++	unmon_hosts(arg);
+ 	sync_file();
+ 
+ 	res.state = status_info.ourState;
+@@ -259,6 +323,9 @@ sm_simu_crash_1_svc(void *v, struct svc_req *req)
+ {
+ 	static char dummy;
+ 
++	if (!from_localhost("sm_simu_crash", req))
++		return (&dummy);
++
+ 	NO_ALARM;
+ 	if (debug)
+ 		syslog(LOG_DEBUG, "simu_crash called!!");
+@@ -310,6 +377,12 @@ sm_notify_1_svc(stat_chge *arg, struct svc_req *req)
+ 	lp = hp->monList;
+ 	if (!lp) /* We know this host, but have no outstanding requests. */
+ 		return (&dummy);
++	if (!from_host(arg->mon_name, req)) {
++		syslog(LOG_WARNING, "ignored a notification for host %s "
++		    "from %s", arg->mon_name,
++		    inet_ntoa(svc_getcaller(req->rq_xprt)->sin_addr));
++		return (&dummy);
++	}
+ 
+ 	sync_file();
+ 	pid = fork();
+diff --git usr.sbin/rpc.statd/statd.c usr.sbin/rpc.statd/statd.c
+index fca96ca9f..1b1ad6de4 100644
+--- usr.sbin/rpc.statd/statd.c
++++ usr.sbin/rpc.statd/statd.c
+@@ -538,15 +538,15 @@ reset_database(void)
+ 
+ /* unmon_hosts --------------------------------------------------------- */
+ /*
+- * Purpose:	Unmonitor all the hosts
++ * Purpose:	Unmonitor all the hosts for the given callback
+  * Returns:	Nothing
+  * Notes:
+  */
+ void
+-unmon_hosts(void)
++unmon_hosts(my_id *idp)
+ {
+-	time_t now = time(NULL);
+-	walk_db(unmon_host, &now);
++	/* This passed a time_t * to do_unmon(), which takes a my_id *. */
++	walk_db(unmon_host, idp);
+ 	sync_file();
+ }
+ 
+diff --git usr.sbin/rpc.statd/statd.h usr.sbin/rpc.statd/statd.h
+index 1b6a35298..4e23da08d 100644
+--- usr.sbin/rpc.statd/statd.h
++++ usr.sbin/rpc.statd/statd.h
+@@ -108,7 +108,7 @@ int	do_unmon(char *, HostInfo *, void *);
+ /* statd.c */
+ void notify_handler(int);
+ void sync_file(void);
+-void unmon_hosts(void);
++void unmon_hosts(my_id *);
+ void change_host(char *, HostInfo *);
+ HostInfo *find_host(char *, HostInfo *);
+ void reset_database(void);
