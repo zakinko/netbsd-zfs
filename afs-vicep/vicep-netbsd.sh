@@ -63,7 +63,7 @@ set -x
 # print what it said about them.
 run_fs() {
 	rm -f $L/logs/FileLog
-	${FS:-/usr/pkg/libexec/openafs/fileserver} </dev/null >/dev/null 2>&1 &
+	${FS:-/usr/pkg/libexec/openafs/fileserver} </dev/null >/var/fs.out 2>&1 &
 	pid=$!
 	i=0
 	until grep -q 'File Server started' $L/logs/FileLog 2>/dev/null; do
@@ -72,7 +72,7 @@ run_fs() {
 	sleep 2
 	kill -9 $pid 2>/dev/null || true
 	echo "=== $1"
-	grep -E 'vicep|Partition|partition' $L/logs/FileLog || { cat $L/logs/FileLog; exit 1; }
+	grep -E 'vicep|Partition|partition' $L/logs/FileLog || { ls -l $L/logs; cat $L/logs/FileLog /var/fs.out; exit 1; }
 }
 
 run_fs "pkgsrc binary $(pkg_info -e openafs)"
@@ -99,6 +99,7 @@ grep -E 'partition\.c:[0-9]+' /var/build.log || echo "no diagnostics from partit
 nm -u src/viced/partition.o | grep getmntinfo
 FS=/var/oafs/src/viced/fileserver
 ls -l $FS
+strings $FS | grep -E "^/(usr|var)/.*openafs" | sort -u | head
 
 run_fs "zakinko/openafs vicep-mounts-ps3"
 
