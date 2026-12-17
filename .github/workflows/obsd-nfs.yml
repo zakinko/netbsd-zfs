@@ -44,7 +44,7 @@ jobs:
       - name: calls from the other host (patched daemons only)
         run: |
           sudo apt-get install -y -qq libtirpc-dev socat >/dev/null
-          sh ci/obsd-nfs/ext.sh 2>&1 | tee ext.out
+          set -o pipefail; sh ci/obsd-nfs/ext.sh 2>&1 | tee ext.out
       - name: regress/sys/nfs against -current headers
         run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obsd-nfs/guest.sh regress" 2>&1 | tee regress.out
       - uses: actions/upload-artifact@v4

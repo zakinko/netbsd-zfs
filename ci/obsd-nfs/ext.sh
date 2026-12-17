@@ -4,7 +4,7 @@
 # guest sees them come from the slirp host address.  Patched daemons only.
 set -u
 H=$(cd $(dirname $0) && pwd); T=$H/nfst-linux
-cc -O -Wall -I/usr/include/tirpc -o $T $H/nfst.c -ltirpc || exit 1
+cc -O -Wall -Wno-error=incompatible-pointer-types -I/usr/include/tirpc -o $T $H/nfst.c -ltirpc || exit 1
 g() { ssh openbsd "PATH=/sbin:/usr/sbin:/bin:/usr/bin:/root/t; $*"; }
 say() { echo; echo "== $*"; }
 L=/var/log/lockdbg.log
