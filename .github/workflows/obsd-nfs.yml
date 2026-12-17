@@ -17,7 +17,7 @@ jobs:
           set -e
           git clone -q --filter=blob:none --no-checkout https://github.com/openbsd/src.git ci/obsd-nfs/src
           cd ci/obsd-nfs/src
-          git sparse-checkout set --cone sys sbin/mountd usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/portmap regress/sys/nfs
+          git sparse-checkout set --cone sys include sbin/mountd usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/portmap regress/sys/nfs
           git checkout -q a1b4d73c3c937d713b2b863237d0e226251355f2
           patch -f -p0 -F0 --verbose -i ../openbsd-nfs-sec-2026-12-18.diff </dev/null | grep -E '^(Hunk|patching)'
           # test only: tmpfs in GENERIC, so the 1024 byte target reaches tmpfs on the patched kernel
@@ -41,8 +41,17 @@ jobs:
           for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
       - name: test the patched kernel and daemons
         run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obsd-nfs/guest.sh test" 2>&1 | tee test.out
+      - name: calls from the other host (patched daemons only)
+        run: |
+          sudo apt-get install -y -qq libtirpc-dev socat >/dev/null
+          sh ci/obsd-nfs/ext.sh 2>&1 | tee ext.out
+      - name: regress/sys/nfs against -current headers
+        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obsd-nfs/guest.sh regress" 2>&1 | tee regress.out
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: obsd-nfs
-          path: test.out
+          path: |
+            test.out
+            ext.out
+            regress.out
