@@ -116,7 +116,7 @@ jobs:
       # The tools and the objects of the last build of the same tree, so
       # that a second run is an update build (build.sh -u).  build.sh's
       # cross compiler has no ccache hook; the object cache stands in.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             nbsrc/tools
@@ -150,6 +150,15 @@ jobs:
               rm -rf nbsrc/tools nbsrc/obj/tools
               PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh release
           }
+
+      # Saved here, not at the end, so that a later step failing does
+      # not cost the next run the whole build.
+      - uses: actions/cache/save@v4
+        with:
+          path: |
+            nbsrc/tools
+            nbsrc/obj
+          key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-${{ github.run_id }}
 
       - name: Build zfs.kmod against the release's kernel
         run: |

@@ -63,7 +63,9 @@ add etc ./etc/rc.d/nfsv4d
 f=$(setfile etc)
 mkdir -p "$T/etc/etc/defaults"
 xz -dc "$f" | tar -C "$T/etc" -xf - ./etc/defaults/rc.conf
+chmod u+w "$T/etc/etc/defaults/rc.conf"	# 444 in the set
 grep -q '^nfsv4d=' "$T/etc/etc/defaults/rc.conf" ||
     printf '%s\n' 'nfsv4d=NO		# the NFSv4 server of the work (nfsv4d(8) and the nfsv4 module)' \
     >>"$T/etc/etc/defaults/rc.conf"
+chmod 444 "$T/etc/etc/defaults/rc.conf"
 add etc ./etc/defaults/rc.conf
