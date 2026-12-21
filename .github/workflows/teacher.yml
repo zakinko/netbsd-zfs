@@ -168,6 +168,10 @@ jobs:
           ver=$(cd nbsrc/rel/images && ls NetBSD-*-amd64.iso | sed 's/^NetBSD-\(.*\)-amd64\.iso$/\1/')
           sh ci/teacher/make-overlay.sh openzfs-user tools "$PWD/dist/netbsd-zfs-acl-$ver-for-11.0-amd64.tar.gz"
           (cd dist && sha256sum * >SHA256)
+          # anita boots amd64 only from the release's serial-console CD;
+          # the test takes it from here, the sets from the ISO.
+          mkdir -p dist/test
+          cp nbsrc/rel/amd64/installation/cdrom/boot-com.iso dist/test/
           cat dist/SHA256
           git -C nbsrc/src rev-parse HEAD >dist/NBSRC_REV
           cp ci/teacher/OPENZFS_REV dist/
@@ -201,7 +205,7 @@ jobs:
           sudo apt-get install -y -q qemu-system-x86 python3-pexpect genisoimage libarchive-tools
           sudo chmod 666 /dev/kvm
       - name: Install from the ISO with root on ZFS, and boot it
-        run: sh ci/teacher/test-iso.sh dist/NetBSD-*-amd64.iso
+        run: BOOTCOM=$PWD/dist/test/boot-com.iso sh ci/teacher/test-iso.sh dist/NetBSD-*-amd64.iso
       - name: The scene, on the server and over NFSv4.1
         run: sh ci/teacher/test-scene.sh "$PWD/out"
       - uses: actions/upload-artifact@v4

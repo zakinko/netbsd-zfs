@@ -28,6 +28,10 @@ KEY=$(cat ~/.ssh/id_ed25519.pub)
 X=$WORK/iso-tree
 rm -rf "$X" && mkdir -p "$X"
 bsdtar -C "$X" -xf "$ISO" amd64
+# The ISO boots on the VGA console; anita drives the serial one, from
+# the release's boot-com.iso of the same build.
+mkdir -p "$X/amd64/installation/cdrom"
+cp "${BOOTCOM:?}" "$X/amd64/installation/cdrom/boot-com.iso"
 ls "$X/amd64" "$X/amd64/installation" "$X/amd64/binary/sets"
 
 WD=$WORK/anita-wd
