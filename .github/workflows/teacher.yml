@@ -7,10 +7,15 @@ name: teacher
 # aclscope=directory (ci/teacher/OPENZFS_REV).  Two forms come out of one
 # build: an install ISO, and a tar.gz to lay over NetBSD 11.0.  Each is
 # installed under qemu and the scene of ci/teacher/scene-*.sh run on it,
-# on the server and from a Linux NFSv4.1 client.  Only on request: the
-# release build alone takes about two hours.
+# on the server and from a Linux NFSv4.1 client.  The release build
+# alone takes about two hours, so it runs only on request and on pushes
+# to the one branch that carries this work (a workflow that is not on
+# the default branch cannot be dispatched).
 
 on:
+  push:
+    branches: [teacher-media]
+    paths: ['ci/**', 'patches/**', '.github/workflows/teacher.yml']
   workflow_dispatch:
 
 concurrency:
