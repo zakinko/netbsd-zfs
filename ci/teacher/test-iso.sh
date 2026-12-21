@@ -39,7 +39,7 @@ rm -rf "$WD"
 cd "$WORK/anita-$ANITA_VER"
 python3 ./anita --vmm qemu --workdir "$WD" \
     --disk-size 8G --memory-size 2G --zfs-root --qemu-args "-accel kvm" \
-    --run "mount | grep ' on / '; uname -a; echo dhcpcd=YES >>/etc/rc.conf; echo sshd=YES >>/etc/rc.conf; mkdir -p /root/.ssh; echo '$KEY' >/root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys; mount | grep -q ' on / type zfs' && echo ZFS-ROOT-\"OK\"" \
+    --run "mount | grep ' on / '; uname -a; echo dhcpcd=YES >>/etc/rc.conf; echo sshd=YES >>/etc/rc.conf; mkdir -p /root/.ssh; echo '$KEY' >/root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys; zpool sync; sync; sleep 6; date >/root/written-just-before-halt; mount | grep -q ' on / type zfs' && echo ZFS-ROOT-\"OK\"" \
     boot "$X/amd64/" 2>&1 | tee "$LOG"
 grep -q 'ZFS-ROOT-OK' "$LOG" || { echo "root is not on ZFS"; exit 1; }
 ls -l "$WD"
@@ -66,4 +66,4 @@ until ssh -o ConnectTimeout=5 netbsd true 2>/dev/null; do
 	[ $i -lt 60 ] || { echo "no ssh"; tail -40 "$WORK/iso-serial.log"; exit 1; }
 	sleep 5
 done
-ssh netbsd 'uname -a; mount | grep " on / "'
+ssh netbsd 'uname -a; mount | grep " on / "; ls -l /root/written-just-before-halt || echo "the write just before halt did not survive"'

@@ -59,3 +59,11 @@ add() {		# set member
 }
 add base ./usr/sbin/nfsv4d
 add etc ./etc/rc.d/nfsv4d
+# Its default, so that rc does not warn at every boot that it is unset.
+f=$(setfile etc)
+mkdir -p "$T/etc/etc/defaults"
+xz -dc "$f" | tar -C "$T/etc" -xf - ./etc/defaults/rc.conf
+grep -q '^nfsv4d=' "$T/etc/etc/defaults/rc.conf" ||
+    printf '%s\n' 'nfsv4d=NO		# the NFSv4 server of the work (nfsv4d(8) and the nfsv4 module)' \
+    >>"$T/etc/etc/defaults/rc.conf"
+add etc ./etc/defaults/rc.conf

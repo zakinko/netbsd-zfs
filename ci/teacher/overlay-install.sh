@@ -8,7 +8,8 @@
 #   tar -C / -xpf /var/backups/netbsd-zfs-acl/replaced.tar
 #
 # and a reboot puts the system back (the new files that replaced
-# nothing, such as the modules directory of the new kernel, stay).
+# nothing, such as the modules directory of the new kernel, stay, as
+# does the nfsv4d=NO line it adds to /etc/defaults/rc.conf).
 
 set -eu
 cd "$(dirname "$0")"
@@ -27,4 +28,7 @@ tar -C / -cf "$B/replaced.tar" -T "$B/replaced.list"
 echo "kept $(wc -l <"$B/replaced.list") files in $B/replaced.tar"
 [ -f /netbsd.old ] || cp -p /netbsd /netbsd.old
 (cd files && tar -cf - .) | tar -C / -xpf -
+grep -q '^nfsv4d=' /etc/defaults/rc.conf ||
+    echo 'nfsv4d=NO		# the NFSv4 server of the work (nfsv4d(8) and the nfsv4 module)' \
+    >>/etc/defaults/rc.conf
 echo "installed; the kernel is $(cat KERNEL_VERSION).  Reboot to run it."
