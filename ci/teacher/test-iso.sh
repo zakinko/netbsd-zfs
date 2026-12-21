@@ -38,7 +38,7 @@ WD=$WORK/anita-wd
 rm -rf "$WD"
 cd "$WORK/anita-$ANITA_VER"
 python3 ./anita --vmm qemu --workdir "$WD" \
-    --disk-size 8G --memory-size 2G --zfs-root --qemu-args "-accel kvm" \
+    --disk-size 8G --memory-size 2G --zfs-root --persist --qemu-args "-accel kvm" \
     --run "mount | grep ' on / '; uname -a; echo dhcpcd=YES >>/etc/rc.conf; echo sshd=YES >>/etc/rc.conf; mkdir -p /root/.ssh; echo '$KEY' >/root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys; zpool sync; sync; sleep 6; date >/root/written-just-before-halt; mount | grep -q ' on / type zfs' && echo ZFS-ROOT-\"OK\"" \
     boot "$X/amd64/" 2>&1 | tee "$LOG"
 grep -q 'ZFS-ROOT-OK' "$LOG" || { echo "root is not on ZFS"; exit 1; }
