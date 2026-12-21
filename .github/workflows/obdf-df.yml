@@ -17,7 +17,6 @@ jobs:
           set -e
           git clone -q --filter=blob:none --no-checkout https://github.com/DragonFlyBSD/DragonFlyBSD.git ci/obdf/dfsrc
           cd ci/obdf/dfsrc
-          git sparse-checkout set --cone sys share/mk include usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/rpcbind
           git checkout -q a58caeb0c994d656ce7e92461878e7c996d6c914
           git log -1 --format='%H %ci'
           for p in ../df-patches-A/*.patch; do git apply -v $p 2>&1 | grep -E '^(Applied|error|Hunk)'; done

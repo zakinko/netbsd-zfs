@@ -1,25 +1,27 @@
-From 533d14c6fb81f766f255cd95acc01517b7e9f23e Mon Sep 17 00:00:00 2001
+From b510f3e3f3ab3a194a92bbecb67ae6e7f15d1abe Mon Sep 17 00:00:00 2001
 From: Showta Ishizaki <zakinko@snowrabbit.org>
-Date: Tue, 22 Dec 2026 08:37:11 +0900
+Date: Tue, 22 Dec 2026 08:48:38 +0900
 Subject: [PATCH 11/12] tmpfs: build NFS cookies from the entry readdir started
  at
 
 tmpfs_dir_getdents() starts at tmpfs_dir_lookupbycookie(..., 0), which
 takes a cookie that names no entry and finds a neighbour.  The loop
 that builds the cookies for NFS looked the same cookie up exactly and
-asserted that it found it.  A READDIR with a cookie that is not one of
-the directory's, or with the cookie of an entry removed since the last
-READDIR, therefore panicked the server, as soon as there was an entry
-to return.
+asserted that it found it, and when no entry was returned at all the
+assertion after the loop compared the cookie asked for with EOF.  A
+READDIR with a cookie that is not one of the directory's, or with the
+cookie of an entry removed since the last READDIR, therefore panicked
+the server.
 
-Look the starting entry up the same way tmpfs_dir_getdents() did.  Both
-run under the same node lock, so they find the same entry.
+Look the starting entry up the same way tmpfs_dir_getdents() did, and
+let an empty answer leave the cookie as it was.  The lookups run under
+the same node lock, so they find the same entry.
 ---
- sys/vfs/tmpfs/tmpfs_vnops.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ sys/vfs/tmpfs/tmpfs_vnops.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
 diff --git a/sys/vfs/tmpfs/tmpfs_vnops.c b/sys/vfs/tmpfs/tmpfs_vnops.c
-index 72d6e07..96882df 100644
+index 72d6e07..5a4b865 100644
 --- a/sys/vfs/tmpfs/tmpfs_vnops.c
 +++ b/sys/vfs/tmpfs/tmpfs_vnops.c
 @@ -1711,8 +1711,13 @@ outok:
@@ -37,6 +39,16 @@ index 72d6e07..96882df 100644
  					KKASSERT(de != NULL);
  					de = RB_NEXT(tmpfs_dirtree_cookie,
  					       &node->tn_dir.tn_cookietree, de);
+@@ -1724,7 +1729,8 @@ outok:
+ 			}
+ 			(*cookies)[i] = off;
+ 		}
+-		KKASSERT(uio->uio_offset == off);
++		/* With no entry returned, off is still the cookie asked for. */
++		KKASSERT(cnt == 0 || uio->uio_offset == off);
+ 	}
+ 	TMPFS_NODE_UNLOCK(node);
+ 
 -- 
 2.54.0 (Apple Git-157)
 

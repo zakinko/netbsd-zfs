@@ -1,21 +1,24 @@
-From 15b35a4f5b86b29e40082000d19090f7a3d01fc0 Mon Sep 17 00:00:00 2001
+From 1450b4a091c41d5e9546017aadb255a8bd14b2a7 Mon Sep 17 00:00:00 2001
 From: Showta Ishizaki <zakinko@snowrabbit.org>
 Date: Tue, 22 Dec 2026 08:37:32 +0900
 Subject: [PATCH 9/9] rpc.lockd: compare file handles by the length they have
 
 fhconv() copies as many bytes of a file handle as the request carries,
 up to FHANDLE_SIZE_MAX, but fhcmp() compared sizeof(fhandle_t) bytes
-of both.  A shorter handle was read past the end of its allocation;
-an empty one points at malloc(0), so once any lock was held a single
-NLM request with a zero-length handle, from anyone, killed rpc.lockd.
+of both, and do_lock() handed the copy to fhopen(), which reads a
+whole fhandle_t.  A shorter handle was read past the end of its
+allocation; an empty one points at malloc(0), so once any lock was
+held a single NLM request with a zero-length handle, from anyone,
+killed rpc.lockd.
 
-Compare the lengths, then that many bytes.
+Compare the lengths, then that many bytes, and answer a handle shorter
+than an fhandle_t as stale without opening it.
 ---
- usr.sbin/rpc.lockd/lockd_lock.c | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
+ usr.sbin/rpc.lockd/lockd_lock.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
 diff --git a/usr.sbin/rpc.lockd/lockd_lock.c b/usr.sbin/rpc.lockd/lockd_lock.c
-index bb751cb..2455739 100644
+index bb751cb..e3a5041 100644
 --- a/usr.sbin/rpc.lockd/lockd_lock.c
 +++ b/usr.sbin/rpc.lockd/lockd_lock.c
 @@ -58,7 +58,10 @@ typedef struct {
@@ -30,6 +33,20 @@ index bb751cb..2455739 100644
  }
  
  static int
+@@ -505,7 +508,12 @@ do_lock(struct file_lock *fl, int block)
+ 	int lflags, error;
+ 	struct stat st;
+ 
+-	fl->fd = fhopen((fhandle_t *)fl->filehandle.fhdata, O_RDWR);
++	/* fhopen() reads a whole fhandle_t; a shorter one is none of ours. */
++	if (fl->filehandle.fhsize < sizeof(fhandle_t)) {
++		fl->fd = -1;
++		errno = ESTALE;
++	} else
++		fl->fd = fhopen((fhandle_t *)fl->filehandle.fhdata, O_RDWR);
+ 	if (fl->fd == -1) {
+ 		switch (errno) {
+ 		case ESTALE:
 -- 
 2.54.0 (Apple Git-157)
 

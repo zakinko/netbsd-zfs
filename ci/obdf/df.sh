@@ -26,9 +26,9 @@ build)
 	(cd /root/t && cc -O2 -Wall -Wextra -o rawnfs rawnfs.c && echo "rawnfs built")
 	for d in rpc.statd rpc.lockd rpcbind; do
 		l=/root/log-$2-$d.txt
-		(cd $T/usr.sbin/$d && make WARNS=6 obj >/dev/null 2>&1; make WARNS=6 2>&1) >$l; echo "$d WARNS=6 rc=$? warnings $(grep -c 'warning:' $l)"
+		(cd $T/usr.sbin/$d && make WARNS=6 2>&1) >$l; echo "$d WARNS=6 rc=$? warnings $(grep -c 'warning:' $l)"
 		grep 'warning:' $l | sed 's/^/  /'
-		o=$(cd $T/usr.sbin/$d && make -V .OBJDIR)/$d; echo $o >/root/obj.$d
+		o=$T/usr.sbin/$d/$d; [ -f $o ] || o=$(cd $T/usr.sbin/$d && make -V .OBJDIR)/$d; echo $o >/root/obj.$d
 		[ -f /usr/sbin/$d.rel ] || cp -p /usr/sbin/$d /usr/sbin/$d.rel
 		install -m 555 $o /usr/sbin/$d
 	done
@@ -84,6 +84,8 @@ cookie)
 	guard; sync
 	say "/export/tmpfs: READDIR of d with a cookie that names no entry"
 	rawnfs readdir3 /export/tmpfs d 7ffffffffffffff0; echo "  still up"
+	say "/export/tmpfs: READDIR of d with a cookie below every entry (2)"
+	rawnfs readdir3 /export/tmpfs d 2; echo "  still up"
 	;;
 stale)
 	guard; sync
