@@ -43,11 +43,11 @@ else
 fi
 zpool history $POOL | head -5
 zpool get -H all $POOL | grep feature@ | awk '{print $2, $3}' | tr '\n' ' '; echo
-# OWNER_RIGHTS@ needs the pool feature; a pool that lacks it (the rpool
-# the installer made, seen disabled) takes it with zpool set.
+# The installer should have made rpool with every feature enabled;
+# fail rather than paper over it.
 if zpool get -H -o value feature@acl_owner_rights $POOL | grep -q disabled; then
-	echo "enabling feature@acl_owner_rights on $POOL"
-	zpool set feature@acl_owner_rights=enabled $POOL
+	echo "feature@acl_owner_rights is disabled on $POOL"
+	exit 1
 fi
 zfs create -o aclmode=passthrough -o aclinherit=passthrough $P/or
 zfs create -o aclinherit=passthrough -o aclscope=directory $P/as

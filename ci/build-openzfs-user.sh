@@ -28,11 +28,13 @@ gmake -j"$JOBS"
 rm -rf "$OUT/root"
 gmake install DESTDIR="$OUT/root"
 
-# The ramdisk has no shared libraries.  libtool links a program
-# statically with -all-static; libexecinfo needs libelf after it.
-rm -f zpool mount_zfs_netbsd
-gmake zpool mount_zfs_netbsd LDFLAGS=-all-static LIBS="-lintl -lelf"
+# The ramdisk has no shared libraries, and the install CD's runtime has
+# only osnet's.  libtool links a program statically with -all-static;
+# libexecinfo needs libelf after it.
+rm -f zpool zfs mount_zfs_netbsd
+gmake zpool zfs mount_zfs_netbsd LDFLAGS=-all-static LIBS="-lintl -lelf"
 mkdir -p "$OUT/static"
 strip -o "$OUT/static/zpool" zpool
+strip -o "$OUT/static/zfs" zfs
 strip -o "$OUT/static/mount_zfs" mount_zfs_netbsd
-file "$OUT/static/zpool" "$OUT/static/mount_zfs"
+file "$OUT/static/zpool" "$OUT/static/zfs" "$OUT/static/mount_zfs"

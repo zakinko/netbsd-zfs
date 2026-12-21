@@ -175,6 +175,9 @@ jobs:
           sh ci/openzfs-sets.sh openzfs-user nbsrc/openzfs-kmod/zfs.kmod
           sh ci/teacher/extra-sets.sh tools
 
+      - name: OpenZFS in the install CD's own system
+        run: sh ci/teacher/cd-runtime.sh openzfs-user nbsrc/openzfs-kmod/zfs.kmod
+
       - name: Build ISO
         run: PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh iso-image
 
