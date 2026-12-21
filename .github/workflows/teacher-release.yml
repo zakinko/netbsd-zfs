@@ -25,8 +25,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # RELEASE_RUN: the run whose tests passed; DIST_RUN, when the
+          # tests took an earlier run's build, the run that built it.
           run=$(cat release/teacher/RELEASE_RUN)
-          gh run download "$run" -R "$GITHUB_REPOSITORY" -n dist -D dist
+          dist=$(cat release/teacher/DIST_RUN 2>/dev/null || echo "$run")
+          gh run download "$dist" -R "$GITHUB_REPOSITORY" -n dist -D dist
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n test-iso -D logs/iso
           gh run download "$run" -R "$GITHUB_REPOSITORY" -n test-overlay -D logs/overlay
           (cd dist && sha256sum -c SHA256)
