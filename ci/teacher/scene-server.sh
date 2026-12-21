@@ -3,7 +3,8 @@
 # On the NetBSD system under test, as root: the group-shared areas of the
 # scene, and the NFSv4 server exporting them.
 #
-#   pool tank (a 1 GB file), users m1 and m2 in group proj, out in none
+#   /tank in rpool, or a pool tank on a 1 GB file
+#   users m1 and m2 in group proj, out in none
 #   /tank/or/area     aclmode=passthrough: owner_rights@ with read_acl
 #                     only, and the group's entry without write_acl and
 #                     write_owner, both inherited
@@ -26,15 +27,25 @@ id out >/dev/null 2>&1 || useradd -u 2003 -g 100 -s /bin/sh -m out
 
 modstat zfs >/dev/null 2>&1 || modload zfs
 zpool version
-if ! zpool list tank >/dev/null 2>&1; then
+# With root on ZFS the areas go into rpool, mounted at /tank: a pool on
+# a file inside another pool is asking for trouble.  Otherwise a pool
+# tank on a file.
+if zpool list rpool >/dev/null 2>&1; then
+	P=rpool/tank
+	zfs list $P >/dev/null 2>&1 || zfs create -o mountpoint=/tank $P
+	POOL=rpool
+elif zpool list tank >/dev/null 2>&1; then
+	P=tank POOL=tank
+else
 	dd if=/dev/zero of=/var/tmp/tank.img bs=1m count=1024 2>/dev/null
 	zpool create -f tank /var/tmp/tank.img
+	P=tank POOL=tank
 fi
-zfs create -o aclmode=passthrough -o aclinherit=passthrough tank/or
-zfs create -o aclinherit=passthrough -o aclscope=directory tank/as
-zfs create -o aclmode=passthrough -o aclinherit=passthrough tank/plain
-zpool get -H feature@acl_owner_rights,feature@aclscope tank
-zfs get -H aclmode,aclinherit,aclscope tank/or tank/as tank/plain
+zfs create -o aclmode=passthrough -o aclinherit=passthrough $P/or
+zfs create -o aclinherit=passthrough -o aclscope=directory $P/as
+zfs create -o aclmode=passthrough -o aclinherit=passthrough $P/plain
+zpool get -H all $POOL | grep -E 'feature@(acl_owner_rights|aclscope)' || :
+zfs get -H aclmode,aclinherit,aclscope $P/or $P/as $P/plain
 
 for d in /tank/or /tank/as /tank/plain; do
 	mkdir $d/area

@@ -12,7 +12,7 @@ $_rc_subr_loaded . /etc/rc.subr
 name="nfsv4d"
 rcvar=$name
 command="/usr/sbin/${name}"
-command_args="/var/db/nfsv4.stable &"
+command_args="/var/db/nfsv4.stable </dev/null >>/var/log/nfsv4d.log 2>&1 &"
 start_precmd="nfsv4d_precmd"
 
 nfsv4d_precmd()

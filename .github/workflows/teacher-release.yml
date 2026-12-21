@@ -1,0 +1,45 @@
+name: teacher-release
+
+# Put what a run of the teacher workflow built and tested into a
+# prerelease: the ISO, the tar.gz, SHA256 and the test logs, with
+# release/teacher/RELEASE.md as its text.  The run is the one named in
+# release/teacher/RELEASE_RUN; nothing is rebuilt.  Started by pushing a tag
+# teacher-*.
+
+on:
+  push:
+    tags: ['teacher-*']
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch the run's artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(cat release/teacher/RELEASE_RUN)
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n dist -D dist
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n test-iso -D logs/iso
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n test-overlay -D logs/overlay
+          (cd dist && sha256sum -c SHA256)
+          tar -czf dist/test-logs.tar.gz logs
+          (cd dist && sha256sum test-logs.tar.gz >>SHA256)
+          ls -l dist
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
+              --prerelease --title "$GITHUB_REF_NAME" \
+              --notes-file release/teacher/RELEASE.md \
+              dist/*.iso dist/*.tar.gz dist/test-logs.tar.gz dist/SHA256 \
+              release/teacher/RELEASE.md
