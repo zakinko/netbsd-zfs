@@ -1,0 +1,70 @@
+From 801ee3388a5bcd6d6b71fc094593acef1b110cd5 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 22 Dec 2026 08:36:03 +0900
+Subject: [PATCH 7/9] nfs server: give a mode left unset in CREATE, MKNOD and
+ SYMLINK a value
+
+nfsm_srvsattr() leaves va_mode at VNOVAL when the sattr3 does not set
+the mode, and nfsrv_create(), nfsrv_mknod() and nfsrv_symlink() passed
+it on.  ufs_makeinode() then ORs it into the inode mode, so the new
+inode got every type and permission bit: 0xffff, which is no file
+type, and a vnode of type VBAD.  An NFSv2 SYMLINK with the mode
+0xffffffff, which RFC 1094 uses for "not set", gave a link with the
+setuid, setgid and sticky bits.
+
+Default an unset mode to 0 before the VOP, as the exclusive CREATE
+already does, and read the NFSv2 SYMLINK mode as nfsrv_setattr()
+reads the sattr mode.
+---
+ sys/nfs/nfs_serv.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/sys/nfs/nfs_serv.c b/sys/nfs/nfs_serv.c
+index 25d7320..1589cf1 100644
+--- a/sys/nfs/nfs_serv.c
++++ b/sys/nfs/nfs_serv.c
+@@ -1106,6 +1106,12 @@ nfsrv_create(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	 *   should I set the mode too ??
+ 	 */
+ 	if (nd.ni_vp == NULL) {
++		/*
++		 * An NFSv3 sattr3 may leave the mode unset, and VNOVAL
++		 * would reach ufs_makeinode() as the file type.
++		 */
++		if (va.va_mode == (mode_t)VNOVAL)
++			va.va_mode = 0;
+ 		if (va.va_type == VREG || va.va_type == VSOCK) {
+ 			vrele(nd.ni_startdir);
+ 			error = VOP_CREATE(nd.ni_dvp, &nd.ni_vp, &nd.ni_cnd,
+@@ -1371,6 +1377,8 @@ nfsrv_mknod(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 		goto out;
+ 	}
+ 	va.va_type = vtyp;
++	if (va.va_mode == (mode_t)VNOVAL)
++		va.va_mode = 0;
+ 	if (vtyp == VSOCK) {
+ 		vrele(nd.ni_startdir);
+ 		error = VOP_CREATE(nd.ni_dvp, &nd.ni_vp, &nd.ni_cnd, &va);
+@@ -1944,7 +1952,9 @@ nfsrv_symlink(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 		sp = (struct nfsv2_sattr *)nfsd_dissect(nfsd, NFSX_V2SATTR, &error);
+ 		if (sp == NULL)
+ 			goto nfsmout;
+-		va.va_mode = nfstov_mode(sp->sa_mode);
++		/* As in nfsrv_setattr(): 0xffff in the low bits is unset. */
++		if ((fxdr_unsigned(int, sp->sa_mode) & 0xffff) != 0xffff)
++			va.va_mode = nfstov_mode(sp->sa_mode);
+ 	}
+ 	*(pathcp + len2) = '\0';
+ 	if (nd.ni_vp) {
+@@ -1972,6 +1982,8 @@ nfsrv_symlink(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 		error = ENAMETOOLONG;
+ 		goto out;
+ 	}
++	if (va.va_mode == (mode_t)VNOVAL)
++		va.va_mode = 0;
+ 	error = VOP_SYMLINK(nd.ni_dvp, &nd.ni_vp, &nd.ni_cnd, &va, pathcp);
+ 	if (error)
+ 		vrele(nd.ni_startdir);
+-- 
+2.54.0 (Apple Git-157)
+

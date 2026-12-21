@@ -1,0 +1,94 @@
+From 1b8a11881b7df2dab72a4423d1c82a8751a49ce3 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 22 Dec 2026 08:37:25 +0900
+Subject: [PATCH 12/12] rpc.lockd: copy no more of a request than it carries
+
+testlock(), getlock() and unlock() copied sizeof(fhandle_t) bytes from
+the file handle of the request whatever its length.  A shorter handle
+was read past its end, and an empty one has no buffer at all, so a
+single NLM TEST with a zero-length handle, from anyone, killed
+rpc.lockd.  getlock() also copied the caller name with strncpy() into
+128 bytes, and monitor_lock_host() the host name into SM_MAXSTRLEN
+bytes, so a name that filled the buffer was left unterminated and
+later read past by strcmp().
+
+Copy at most what the request carries and zero the rest of the
+handle, and terminate the names.
+---
+ usr.sbin/rpc.lockd/lockd_lock.c | 25 ++++++++++++++++++++-----
+ 1 file changed, 20 insertions(+), 5 deletions(-)
+
+diff --git a/usr.sbin/rpc.lockd/lockd_lock.c b/usr.sbin/rpc.lockd/lockd_lock.c
+index 87ae5a6..dd837ce 100644
+--- a/usr.sbin/rpc.lockd/lockd_lock.c
++++ b/usr.sbin/rpc.lockd/lockd_lock.c
+@@ -96,6 +96,20 @@ struct host {
+ 
+ void	do_mon(char *);
+ 
++/*
++ * Copy a file handle from a request.  The netobj carries the length the
++ * client sent, which may be shorter than an fhandle_t, or 0 with no
++ * buffer at all.  A handle of another size is none of ours; it is
++ * zero-padded so that it matches no lock and fhopen() refuses it.
++ */
++static void
++fhcopy(fhandle_t *fhp, const netobj *rfh)
++{
++	memset(fhp, 0, sizeof(*fhp));
++	if (rfh->n_len > 0)
++		memcpy(fhp, rfh->n_bytes, MIN(rfh->n_len, sizeof(*fhp)));
++}
++
+ /*
+  * testlock(): inform the caller if the requested lock would be granted or not
+  * returns NULL if lock would granted, or pointer to the current nlm4_holder
+@@ -109,7 +123,7 @@ testlock(struct nlm4_lock *lock, int flags)
+ 	fhandle_t filehandle;
+ 
+ 	/* convert lock to a local filehandle */
+-	memcpy(&filehandle, lock->fh.n_bytes, sizeof(filehandle));
++	fhcopy(&filehandle, &lock->fh);
+ 
+ 	siglock();
+ 	/* search through the list for lock holder */
+@@ -160,7 +174,7 @@ getlock(nlm4_lockargs *lckarg, struct svc_req *rqstp, int flags)
+ 		syslog(LOG_DEBUG, "received fhandle size %d, local size %d",
+ 		    lckarg->alock.fh.n_len, (int)sizeof(fhandle_t));
+ 	}
+-	memcpy(&newfl->filehandle, lckarg->alock.fh.n_bytes, sizeof(fhandle_t));
++	fhcopy(&newfl->filehandle, &lckarg->alock.fh);
+ 	newfl->addr = (struct sockaddr *)svc_getrpccaller(rqstp->rq_xprt)->buf;
+ 	newfl->client.exclusive = lckarg->exclusive;
+ 	newfl->client.svid = lckarg->alock.svid;
+@@ -187,7 +201,8 @@ getlock(nlm4_lockargs *lckarg, struct svc_req *rqstp, int flags)
+ 	}
+ 	memcpy(newfl->client_cookie.n_bytes, lckarg->cookie.n_bytes,
+ 	    lckarg->cookie.n_len);
+-	strncpy(newfl->client_name, lckarg->alock.caller_name, 128);
++	strlcpy(newfl->client_name, lckarg->alock.caller_name,
++	    sizeof(newfl->client_name));
+ 	newfl->nsm_status = lckarg->state;
+ 	newfl->status = 0;
+ 	newfl->flags = flags;
+@@ -274,7 +289,7 @@ unlock(nlm4_lock *lck, int flags)
+ 	fhandle_t filehandle;
+ 	int err = (flags & LOCK_V4) ? nlm4_granted : nlm_granted;
+ 
+-	memcpy(&filehandle, lck->fh.n_bytes, sizeof(fhandle_t));
++	fhcopy(&filehandle, &lck->fh);
+ 	siglock();
+ 	for (fl = LIST_FIRST(&lcklst_head); fl != NULL;
+ 	    fl = LIST_NEXT(fl, lcklst)) {
+@@ -674,7 +689,7 @@ do_mon(char *hostname)
+ 	}
+ 	/* not found, have to create an entry for it */
+ 	hp = malloc(sizeof(struct host));
+-	strncpy(hp->name, hostname, SM_MAXSTRLEN);
++	strlcpy(hp->name, hostname, sizeof(hp->name));
+ 	hp->refcnt = 1;
+ 	syslog(LOG_DEBUG, "monitoring host %s",
+ 	    hostname);
+-- 
+2.54.0 (Apple Git-157)
+

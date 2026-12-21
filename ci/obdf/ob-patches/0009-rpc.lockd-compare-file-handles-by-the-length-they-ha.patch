@@ -1,0 +1,35 @@
+From 15b35a4f5b86b29e40082000d19090f7a3d01fc0 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 22 Dec 2026 08:37:32 +0900
+Subject: [PATCH 9/9] rpc.lockd: compare file handles by the length they have
+
+fhconv() copies as many bytes of a file handle as the request carries,
+up to FHANDLE_SIZE_MAX, but fhcmp() compared sizeof(fhandle_t) bytes
+of both.  A shorter handle was read past the end of its allocation;
+an empty one points at malloc(0), so once any lock was held a single
+NLM request with a zero-length handle, from anyone, killed rpc.lockd.
+
+Compare the lengths, then that many bytes.
+---
+ usr.sbin/rpc.lockd/lockd_lock.c | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/usr.sbin/rpc.lockd/lockd_lock.c b/usr.sbin/rpc.lockd/lockd_lock.c
+index bb751cb..2455739 100644
+--- a/usr.sbin/rpc.lockd/lockd_lock.c
++++ b/usr.sbin/rpc.lockd/lockd_lock.c
+@@ -58,7 +58,10 @@ typedef struct {
+ static int
+ fhcmp(const nfs_fhandle_t *fh1, const nfs_fhandle_t *fh2)
+ {
+-	return memcmp(fh1->fhdata, fh2->fhdata, sizeof(fhandle_t));
++	/* fhconv() keeps the length the client sent, which may be 0. */
++	if (fh1->fhsize != fh2->fhsize)
++		return 1;
++	return memcmp(fh1->fhdata, fh2->fhdata, fh1->fhsize);
+ }
+ 
+ static int
+-- 
+2.54.0 (Apple Git-157)
+

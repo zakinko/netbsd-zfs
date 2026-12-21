@@ -1,0 +1,70 @@
+name: dragonfly-nfs-final
+on:
+  push:
+    branches: [obdf-final-1222]
+    paths: [ci/obdf/run-df]
+concurrency:
+  group: obdf-df
+  cancel-in-progress: true
+jobs:
+  df:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+      - name: dragonfly master a58caeb0 with 0001-0008; 0009-0012 kept for phase B
+        run: |
+          set -e
+          git clone -q --filter=blob:none --no-checkout https://github.com/DragonFlyBSD/DragonFlyBSD.git ci/obdf/dfsrc
+          cd ci/obdf/dfsrc
+          git sparse-checkout set --cone sys share/mk include usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/rpcbind
+          git checkout -q a58caeb0c994d656ce7e92461878e7c996d6c914
+          git log -1 --format='%H %ci'
+          for p in ../df-patches-A/*.patch; do git apply -v $p 2>&1 | grep -E '^(Applied|error|Hunk)'; done
+          for p in ../df-patches/*.patch; do git apply --check -v $p 2>&1 | grep -E '^(error|Hunk)' || true; done
+          rm -rf .git
+          du -sh .
+      - name: build A in the guest
+        uses: vmactions/dragonflybsd-vm@v1
+        with:
+          release: "6.4.2"
+          mem: 6144
+          cpu: 4
+          usesh: true
+          sync: rsync
+          run: sh ci/obdf/df.sh build A
+      - name: boot A and set up
+        run: |
+          ssh dragonflybsd 'shutdown -r now' || true
+          sleep 40
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 dragonflybsd 'uname -v' && break; sleep 10; done
+          ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh setup" 2>&1 | tee A-setup.out
+      - name: A, the new checks
+        run: ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh new" 2>&1 | tee A-new.out
+      - name: A, the requests expected to panic, one boot each
+        run: |
+          for t in fifo cookie stale; do
+            timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh $t" 2>&1 | tee -a A-panic.out || true
+            sleep 60
+            for i in $(seq 1 60); do ssh -o ConnectTimeout=10 dragonflybsd 'uptime' && break; sleep 10; done
+            ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh after; sh $GITHUB_WORKSPACE/ci/obdf/df.sh setup >/dev/null 2>&1" 2>&1 | tee -a A-panic.out
+          done
+      - name: build B (A plus 0009-0012)
+        run: ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh build B" 2>&1 | tee B-build.out
+      - name: boot B and set up
+        run: |
+          ssh dragonflybsd 'shutdown -r now' || true
+          sleep 40
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 dragonflybsd 'uname -v' && break; sleep 10; done
+          ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh setup" 2>&1 | tee B-setup.out
+      - name: B, the same checks
+        run: |
+          ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh new" 2>&1 | tee B-new.out
+          for t in fifo cookie stale after; do
+            timeout 120 ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh $t" 2>&1 | tee -a B-new.out || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obdf-df
+          path: '*.out'

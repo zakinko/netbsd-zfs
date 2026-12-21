@@ -1,0 +1,35 @@
+From 9f9d31b822a2d8a9f2c41f0bc653dafafb29cd23 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 22 Dec 2026 08:37:11 +0900
+Subject: [PATCH 09/12] nfs: leave an unset NFSv2 SYMLINK mode unset
+
+RFC 1094 sends 0xffffffff for a sattr field that is not set.
+nfsrv_symlink() masked it with ALLPERMS like any other mode, so an
+NFSv2 SYMLINK with the mode unset made a link with the setuid, setgid
+and sticky bits.  NFSv3 leaves va_mode at VNOVAL in that case and the
+code below turns it into 0.
+
+Read the mode as nfsrv_setattr() reads the NFSv2 sattr, and leave
+VNOVAL to the existing default.
+---
+ sys/vfs/nfs/nfs_serv.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/sys/vfs/nfs/nfs_serv.c b/sys/vfs/nfs/nfs_serv.c
+index e2dfd99..832b1a4 100644
+--- a/sys/vfs/nfs/nfs_serv.c
++++ b/sys/vfs/nfs/nfs_serv.c
+@@ -2599,7 +2599,9 @@ nfsrv_symlink(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	ERROROUT(nfsm_mtouio(&info, &io, len2));
+ 	if (info.v3 == 0) {
+ 		NULLOUT(sp = nfsm_dissect(&info, NFSX_V2SATTR));
+-		vap->va_mode = nfstov_mode(sp->sa_mode);
++		/* As in nfsrv_setattr(): 0xffff in the low bits is unset. */
++		if ((fxdr_unsigned(int, sp->sa_mode) & 0xffff) != 0xffff)
++			vap->va_mode = nfstov_mode(sp->sa_mode);
+ 	}
+ 	*(pathcp + len2) = '\0';
+ 	if (vp) {
+-- 
+2.54.0 (Apple Git-157)
+

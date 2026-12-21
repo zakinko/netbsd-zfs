@@ -1,0 +1,38 @@
+From 2dd7be306c34a458f20c151870e8ea7b342943f7 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 22 Dec 2026 08:36:03 +0900
+Subject: [PATCH 8/9] nfs server: release the vnode when a GUARDED CREATE finds
+ the name
+
+A GUARDED CREATE of a name that exists sets EEXIST and does not read
+the sattr3, so va_size stays VNOVAL.  The vnode that nfs_namei()
+returned locked was only released inside the va_size branch, and the
+EEXIST path then skipped the vput() after it, leaving the vnode locked
+and referenced.  Anything that touched it afterwards slept.
+
+Release it whenever there is an error, not only when setting the size
+failed.
+---
+ sys/nfs/nfs_serv.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/sys/nfs/nfs_serv.c b/sys/nfs/nfs_serv.c
+index 1589cf1..a1af1e1 100644
+--- a/sys/nfs/nfs_serv.c
++++ b/sys/nfs/nfs_serv.c
+@@ -1220,9 +1220,10 @@ nfsrv_create(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 				error = VOP_SETATTR(vp, &va, cred,
+ 					 procp);
+ 			}
+-			if (error)
+-				vput(vp);
+ 		}
++		/* GUARDED comes here with EEXIST and no size to set. */
++		if (error)
++			vput(vp);
+ 	}
+ 	if (!error) {
+ 		memset(fhp, 0, sizeof(nfh));
+-- 
+2.54.0 (Apple Git-157)
+

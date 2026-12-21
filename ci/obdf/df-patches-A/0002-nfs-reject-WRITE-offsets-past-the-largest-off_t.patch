@@ -1,0 +1,81 @@
+From 5ad747f36263936081515ea743b498f581fbdf3b Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:31 +0900
+Subject: [PATCH 2/8] nfs: reject WRITE offsets past the largest off_t
+
+The v3 WRITE offset is unsigned on the wire (RFC 1813 3.3.7) and went
+into uio_offset unchecked, so 2^63 and above arrived as a negative
+off_t, and an offset near the top wrapped once the length was added.
+nfsrv_write() sets uio_td to NULL, so no RLIMIT_FSIZE check applies,
+and it was left to each file system to notice; tmpfs did not.  The
+write-gathering path also computed nd_eoff = nd_off + len, which
+wrapped, and that is the key it sorts and merges requests by.
+
+Refuse such a write with EFBIG (NFS3ERR_FBIG) before it reaches the
+file system, in both paths, with the same wrap check as
+kern_posix_fallocate().
+---
+ sys/vfs/nfs/nfs_serv.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
+
+diff --git a/sys/vfs/nfs/nfs_serv.c b/sys/vfs/nfs/nfs_serv.c
+index 2fb5c3f7..f3e7d901 100644
+--- a/sys/vfs/nfs/nfs_serv.c
++++ b/sys/vfs/nfs/nfs_serv.c
+@@ -1108,6 +1108,14 @@ nfsrv_write(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	if (!error) {
+ 		error = nfsrv_access(mp, vp, VWRITE, cred, rdonly, td, 1);
+ 	}
++	/*
++	 * The offset is unsigned on the wire (RFC 1813 3.3.7) and the end
++	 * of the write has to fit in an off_t.  Nothing below checks it:
++	 * uio_td is NULL so no rlimit applies, and tmpfs added the length
++	 * to a negative offset and wrapped.
++	 */
++	if (!error && (off < 0 || off > OFF_MAX - len))
++		error = EFBIG;
+ 	if (error) {
+ 		vput(vp);
+ 		vp = NULL;
+@@ -1226,7 +1234,7 @@ nfsrv_writegather(struct nfsrv_descript **ndp, struct nfssvc_sock *slp,
+ 	struct vattr va, forat;
+ 	u_int32_t *tl;
+ 	int error = 0, rdonly, len, forat_ret = 1;
+-	int ioflags, aftat_ret = 1, adjust, zeroing;
++	int ioflags, aftat_ret = 1, adjust, zeroing, toobig = 0;
+ 	struct mbuf *mp1;
+ 	struct vnode *vp = NULL;
+ 	struct mount *mp = NULL;
+@@ -1275,7 +1283,14 @@ nfsrv_writegather(struct nfsrv_descript **ndp, struct nfssvc_sock *slp,
+ 	    }
+ 	    len = fxdr_unsigned(int32_t, *tl);
+ 	    nfsd->nd_len = len;
+-	    nfsd->nd_eoff = nfsd->nd_off + len;
++	    /*
++	     * See nfsrv_write().  nd_eoff wrapped here as well, and is
++	     * what the gathering below sorts and merges by.
++	     */
++	    toobig = (nfsd->nd_off < 0 ||
++		      (len > 0 && nfsd->nd_off > OFF_MAX - len));
++	    if (!toobig)
++		nfsd->nd_eoff = nfsd->nd_off + len;
+     
+ 	    /*
+ 	     * Trim the header out of the mbuf list and trim off any trailing
+@@ -1303,11 +1318,11 @@ nfsrv_writegather(struct nfsrv_descript **ndp, struct nfssvc_sock *slp,
+ 		}
+ 		mp1 = mp1->m_next;
+ 	    }
+-	    if (len > NFS_MAXDATA || len < 0  || i < len) {
++	    if (toobig || len > NFS_MAXDATA || len < 0  || i < len) {
+ nfsmout:
+ 		m_freem(info.mrep);
+ 		info.mrep = NULL;
+-		error = EIO;
++		error = toobig ? EFBIG : EIO;
+ 		nfsm_writereply(&info, nfsd, slp, error, 2 * NFSX_UNSIGNED);
+ 		if (info.v3) {
+ 		    nfsm_srvwcc_data(&info, nfsd, forat_ret, &forat,
+-- 
+2.54.0 (Apple Git-157)
+

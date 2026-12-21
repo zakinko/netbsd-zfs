@@ -1,0 +1,45 @@
+From f6d43721d4a02a1ae3dda08b2148a3cb240912a2 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:31 +0900
+Subject: [PATCH 3/8] nfs: require read permission for READDIR and READDIRPLUS
+
+nfsrv_readdir() and nfsrv_readdirplus() checked VEXEC on the
+directory, which is permission to search it, not to list it.  A client
+could list a mode 0711 directory that a local user cannot read with
+ls(1).  Check VREAD, as vop_readdir callers do locally through open(2).
+---
+ sys/vfs/nfs/nfs_serv.c | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/sys/vfs/nfs/nfs_serv.c b/sys/vfs/nfs/nfs_serv.c
+index f3e7d901..2ca7b5b4 100644
+--- a/sys/vfs/nfs/nfs_serv.c
++++ b/sys/vfs/nfs/nfs_serv.c
+@@ -3025,8 +3025,12 @@ nfsrv_readdir(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 			error = NFSERR_BAD_COOKIE;
+ #endif
+ 	}
++	/*
++	 * Listing a directory is reading it.  VEXEC let anyone who could
++	 * search a mode 0711 directory list it.
++	 */
+ 	if (!error)
+-		error = nfsrv_access(mp, vp, VEXEC, cred, rdonly, td, 0);
++		error = nfsrv_access(mp, vp, VREAD, cred, rdonly, td, 0);
+ 	if (error) {
+ 		vput(vp);
+ 		vp = NULL;
+@@ -3320,8 +3324,9 @@ nfsrv_readdirplus(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	if (!error && toff && verf && verf != at.va_filerev)
+ 		error = NFSERR_BAD_COOKIE;
+ #endif
++	/* See nfsrv_readdir(). */
+ 	if (!error) {
+-		error = nfsrv_access(mp, vp, VEXEC, cred, rdonly, td, 0);
++		error = nfsrv_access(mp, vp, VREAD, cred, rdonly, td, 0);
+ 	}
+ 	if (error) {
+ 		vput(vp);
+-- 
+2.54.0 (Apple Git-157)
+

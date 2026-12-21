@@ -1,0 +1,37 @@
+From 4d59710949e37c05fb083b493a4b7370ae4bdeb1 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Tue, 22 Dec 2026 08:37:11 +0900
+Subject: [PATCH 10/12] nfs: do not give a FIFO made by NFSv2 CREATE a device
+ number
+
+nfsrv_create() set va_rmajor and va_rminor from the sattr size for a
+FIFO as well as for a device.  tmpfs_alloc_node() asserts that only
+VBLK and VCHR carry a major number, so an NFSv2 CREATE of a FIFO on an
+exported tmpfs panicked the server.  Making a FIFO needs no privilege.
+
+Set the device number for devices only, as nfsrv_mknod() does for
+NFSv3.
+---
+ sys/vfs/nfs/nfs_serv.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
+
+diff --git a/sys/vfs/nfs/nfs_serv.c b/sys/vfs/nfs/nfs_serv.c
+index 832b1a4..1a6f406 100644
+--- a/sys/vfs/nfs/nfs_serv.c
++++ b/sys/vfs/nfs/nfs_serv.c
+@@ -1774,8 +1774,10 @@ nfsrv_create(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 			{
+ 				goto nfsmreply0;
+                         }
+-			vap->va_rmajor = umajor(rdev);
+-			vap->va_rminor = uminor(rdev);
++			if (vap->va_type != VFIFO) {
++				vap->va_rmajor = umajor(rdev);
++				vap->va_rminor = uminor(rdev);
++			}
+ 
+ 			vn_unlock(dvp);
+ 			error = VOP_NMKNOD(&nd.nl_nch, dvp, &vp, nd.nl_cred, vap);
+-- 
+2.54.0 (Apple Git-157)
+

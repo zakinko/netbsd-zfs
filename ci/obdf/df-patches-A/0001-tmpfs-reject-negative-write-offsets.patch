@@ -1,0 +1,43 @@
+From c9fbfce87deab161567dab4a2ef44eda0ca924b3 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:15 +0900
+Subject: [PATCH 1/8] tmpfs: reject negative write offsets
+
+tmpfs_write() adds uio_offset and uio_resid and compares the sum with
+tm_maxfilesize.  uio_resid is a size_t, so the sum is unsigned and a
+negative offset is a huge number, which is refused, unless the length
+carries it past 2^64: an offset in [-resid, -1] gives a small sum and
+passed, and the RLIMIT_FSIZE check below adds the same way.  The write
+then started at a negative block offset.  pwrite(2) passes its offset
+through unchecked, except for -1, which it takes to mean the current
+position, and the NFS server hands the client's offset straight in.
+
+Check as ffs_write() does: refuse a negative offset first.
+---
+ sys/vfs/tmpfs/tmpfs_vnops.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
+
+diff --git a/sys/vfs/tmpfs/tmpfs_vnops.c b/sys/vfs/tmpfs/tmpfs_vnops.c
+index 7c994ddb..72d6e071 100644
+--- a/sys/vfs/tmpfs/tmpfs_vnops.c
++++ b/sys/vfs/tmpfs/tmpfs_vnops.c
+@@ -715,10 +715,13 @@ tmpfs_write(struct vop_write_args *ap)
+ 		uio->uio_offset = node->tn_size;
+ 
+ 	/*
+-	 * Check for illegal write offsets.
++	 * Check for illegal write offsets.  A negative offset has to be
++	 * refused by itself, as in ffs_write(): the sum is unsigned, and
++	 * the length could carry it past 2^64 to a small value.
+ 	 */
+-	if (uio->uio_offset + uio->uio_resid >
+-	  VFS_TO_TMPFS(vp->v_mount)->tm_maxfilesize) {
++	if (uio->uio_offset < 0 ||
++	    (uint64_t)uio->uio_offset + uio->uio_resid >
++	    VFS_TO_TMPFS(vp->v_mount)->tm_maxfilesize) {
+ 		error = EFBIG;
+ 		goto done;
+ 	}
+-- 
+2.54.0 (Apple Git-157)
+

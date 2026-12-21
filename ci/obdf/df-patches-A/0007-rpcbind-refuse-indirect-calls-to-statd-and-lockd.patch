@@ -1,0 +1,39 @@
+From 346a4d6b692597852a62d4425185ed697336572f Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:45 +0900
+Subject: [PATCH 7/8] rpcbind: refuse indirect calls to statd and lockd
+
+statd and lockd now trust only loopback callers for their local
+procedures.  PMAPPROC_CALLIT and RPCBPROC_CALLIT forward a call from
+rpcbind itself, so a remote host could still reach them that way.
+Deny SM_PROG and NLM_PROG in check_callit(), as is already done for
+NFS, mountd and rquotad.
+---
+ usr.sbin/rpcbind/security.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/usr.sbin/rpcbind/security.c b/usr.sbin/rpcbind/security.c
+index 4a15bea6..49f8006e 100644
+--- a/usr.sbin/rpcbind/security.c
++++ b/usr.sbin/rpcbind/security.c
+@@ -24,6 +24,8 @@
+ #include <rpcsvc/mount.h>
+ #include <rpcsvc/rquota.h>
+ #include <rpcsvc/nfs_prot.h>
++#include <rpcsvc/nlm_prot.h>
++#include <rpcsvc/sm_inter.h>
+ #include <rpcsvc/yp.h>
+ #include <rpcsvc/ypclnt.h>
+ #include <rpcsvc/yppasswd.h>
+@@ -260,6 +262,8 @@ check_callit(SVCXPRT *xprt, struct r_rmtcall_args *args, int versnum __unused)
+ 	case YPPASSWDPROG:
+ 	case NFS_PROGRAM:
+ 	case RQUOTAPROG:
++	case SM_PROG:		/* statd and lockd trust loopback callers */
++	case NLM_PROG:
+ 		goto deny;
+ 	case YPPROG:
+ 		switch (args->rmt_proc) {
+-- 
+2.54.0 (Apple Git-157)
+

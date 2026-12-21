@@ -1,0 +1,49 @@
+From f14eb38601b6915b5b0c01144e99f4415f8b9ce6 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:31 +0900
+Subject: [PATCH 4/8] nfs: answer READDIR with a zero count with
+ NFS3ERR_TOOSMALL
+
+A READDIR with count 0, or a READDIRPLUS with dircount 0, left the
+buffer size at 0.  tmpfs_readdir() then returns no error, no entries
+and an empty cookie array, which kmalloc(0) makes non-NULL, and the
+server took that for "nothing useful read" and went back to read
+again, for ever, holding an nfsd.
+
+Return NFS3ERR_TOOSMALL (RFC 1813 3.3.16) before reading, as FreeBSD
+and OpenBSD do.  v2 has no such status, and nfsrv_errmap() turns it
+into NFSERR_IO.
+---
+ sys/vfs/nfs/nfs_serv.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/sys/vfs/nfs/nfs_serv.c b/sys/vfs/nfs/nfs_serv.c
+index 2ca7b5b4..e2dfd99d 100644
+--- a/sys/vfs/nfs/nfs_serv.c
++++ b/sys/vfs/nfs/nfs_serv.c
+@@ -3031,6 +3031,13 @@ nfsrv_readdir(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	 */
+ 	if (!error)
+ 		error = nfsrv_access(mp, vp, VREAD, cred, rdonly, td, 0);
++	/*
++	 * With no buffer tmpfs returns no error and no entries, which is
++	 * "nothing useful read" below, and the nfsd retried for ever.
++	 * NFSERR_TOOSMALL is RFC 1813 3.3.16; for v2 it maps to NFSERR_IO.
++	 */
++	if (!error && siz == 0)
++		error = NFSERR_TOOSMALL;
+ 	if (error) {
+ 		vput(vp);
+ 		vp = NULL;
+@@ -3328,6 +3335,8 @@ nfsrv_readdirplus(struct nfsrv_descript *nfsd, struct nfssvc_sock *slp,
+ 	if (!error) {
+ 		error = nfsrv_access(mp, vp, VREAD, cred, rdonly, td, 0);
+ 	}
++	if (!error && (siz == 0 || cnt == 0))
++		error = NFSERR_TOOSMALL;
+ 	if (error) {
+ 		vput(vp);
+ 		vp = NULL;
+-- 
+2.54.0 (Apple Git-157)
+

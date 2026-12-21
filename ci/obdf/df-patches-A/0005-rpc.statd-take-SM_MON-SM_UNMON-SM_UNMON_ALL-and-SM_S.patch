@@ -1,0 +1,143 @@
+From 68487451fd7d084a5cfea5e73cad6c0e2a271724 Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:44 +0900
+Subject: [PATCH 5/8] rpc.statd: take SM_MON, SM_UNMON, SM_UNMON_ALL and
+ SM_SIMU_CRASH from loopback only
+
+These procedures are the interface of the local lock manager, which
+calls statd on "localhost", but statd registers on the network and
+answered them from anywhere.  A remote host could have statd monitor
+a host and later call back any address and program it named, drop
+the monitors rpc.lockd relies on, or bump our state and send
+SM_NOTIFY to every monitored host.
+
+Refuse them unless the caller is a loopback address, and log it.
+SM_STAT and SM_NOTIFY are meant for other hosts and are left alone.
+---
+ usr.sbin/rpc.statd/procs.c | 53 +++++++++++++++++++++++++++++++++++---
+ 1 file changed, 49 insertions(+), 4 deletions(-)
+
+diff --git a/usr.sbin/rpc.statd/procs.c b/usr.sbin/rpc.statd/procs.c
+index 05ea8bca..329cc09d 100644
+--- a/usr.sbin/rpc.statd/procs.c
++++ b/usr.sbin/rpc.statd/procs.c
+@@ -32,6 +32,10 @@
+  * $FreeBSD: src/usr.sbin/rpc.statd/procs.c,v 1.4.2.2 2002/07/11 17:41:28 alfred Exp $
+  */
+ 
++#include <sys/types.h>
++#include <sys/socket.h>
++#include <netinet/in.h>
++
+ #include <errno.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -43,6 +47,38 @@
+ 
+ #include "statd.h"
+ 
++/* from_local -------------------------------------------------------------- */
++/*
++   Purpose:	Tell whether a request came from this machine
++   Returns:	TRUE for a loopback source, otherwise logs and returns FALSE
++   Notes:	SM_MON, SM_UNMON, SM_UNMON_ALL and SM_SIMU_CRASH are for
++		the local lock manager, which calls us on "localhost".
++		statd is registered on the network, and these took requests
++		from anywhere: SM_MON made us call back any host named in
++		the request, and SM_SIMU_CRASH let anyone advance our state
++		and notify every monitored host.
++*/
++
++static int
++from_local(const char *fun_name, struct svc_req *req)
++{
++  struct sockaddr *sa = svc_getrpccaller(req->rq_xprt)->buf;
++
++  switch (sa->sa_family)
++  {
++  case AF_INET:
++    if (((struct sockaddr_in *)sa)->sin_addr.s_addr == htonl(INADDR_LOOPBACK))
++      return (TRUE);
++    break;
++  case AF_INET6:
++    if (IN6_IS_ADDR_LOOPBACK(&((struct sockaddr_in6 *)sa)->sin6_addr))
++      return (TRUE);
++    break;
++  }
++  syslog(LOG_WARNING, "%s: refused a request not from this host", fun_name);
++  return (FALSE);
++}
++
+ /* sm_stat_1 --------------------------------------------------------------- */
+ /*
+    Purpose:	RPC call to enquire if a host can be monitored
+@@ -78,7 +114,7 @@ sm_stat_1_svc(sm_name *arg, __unused struct svc_req *req)
+ */
+ 
+ struct sm_stat_res *
+-sm_mon_1_svc(mon *arg, __unused struct svc_req *req)
++sm_mon_1_svc(mon *arg, struct svc_req *req)
+ {
+   static sm_stat_res res;
+   HostInfo *hp;
+@@ -95,6 +131,7 @@ sm_mon_1_svc(mon *arg, __unused struct svc_req *req)
+ 
+   res.res_stat = stat_fail;	/* Assume fail until set otherwise	*/
+   res.state = status_info->ourState;
++  if (!from_local("sm_mon", req)) return (&res);
+ 
+   /* Find existing host entry, or create one if not found		*/
+   /* If find_host() fails, it will have logged the error already.	*/
+@@ -177,11 +214,14 @@ do_unmon(HostInfo *hp, my_id *idp)
+ */
+ 
+ struct sm_stat *
+-sm_unmon_1_svc(mon_id *arg, __unused struct svc_req *req)
++sm_unmon_1_svc(mon_id *arg, struct svc_req *req)
+ {
+   static sm_stat res;
+   HostInfo *hp;
+ 
++  res.state = status_info->ourState;
++  if (!from_local("sm_unmon", req)) return (&res);
++
+   if (debug)
+   {
+     syslog(LOG_DEBUG, "un-monitor request for host %s", arg->mon_name);
+@@ -216,12 +256,15 @@ sm_unmon_1_svc(mon_id *arg, __unused struct svc_req *req)
+ */
+ 
+ struct sm_stat *
+-sm_unmon_all_1_svc(my_id *arg, __unused struct svc_req *req)
++sm_unmon_all_1_svc(my_id *arg, struct svc_req *req)
+ {
+   static sm_stat res;
+   HostInfo *hp;
+   int i;
+ 
++  res.state = status_info->ourState;
++  if (!from_local("sm_unmon_all", req)) return (&res);
++
+   if (debug)
+   {
+     syslog(LOG_DEBUG, "unmon_all for host: %s prog: %d ver: %d proc: %d",
+@@ -254,13 +297,15 @@ sm_unmon_all_1_svc(my_id *arg, __unused struct svc_req *req)
+ */
+ 
+ void *
+-sm_simu_crash_1_svc(__unused void *v, __unused struct svc_req *req)
++sm_simu_crash_1_svc(__unused void *v, struct svc_req *req)
+ {
+   static char dummy;
+   int work_to_do;
+   HostInfo *hp;
+   int i;
+ 
++  if (!from_local("sm_simu_crash", req)) return (&dummy);
++
+   if (debug) syslog(LOG_DEBUG, "simu_crash called!!");
+ 
+   /* Simulate crash by setting notify-required flag on all monitored	*/
+-- 
+2.54.0 (Apple Git-157)
+

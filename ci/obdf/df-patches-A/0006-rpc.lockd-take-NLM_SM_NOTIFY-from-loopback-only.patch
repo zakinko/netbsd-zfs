@@ -1,0 +1,58 @@
+From 15063c880481e9ee303d08a8ef1d0fbdd61f7f0c Mon Sep 17 00:00:00 2001
+From: Showta Ishizaki <zakinko@snowrabbit.org>
+Date: Wed, 2 Dec 2026 20:09:44 +0900
+Subject: [PATCH 6/8] rpc.lockd: take NLM_SM_NOTIFY from loopback only
+
+NLM_SM_NOTIFY is the callback rpc.statd makes on "localhost" when a
+monitored host restarts, and it makes lockd release every lock that
+host held.  It is registered on the network with the rest of NLM, and
+the caller was not checked, so anyone could have the locks of any
+client released.
+
+Refuse it unless the caller is a loopback address, and log it.
+---
+ usr.sbin/rpc.lockd/lock_proc.c | 26 +++++++++++++++++++++++++-
+ 1 file changed, 25 insertions(+), 1 deletion(-)
+
+diff --git a/usr.sbin/rpc.lockd/lock_proc.c b/usr.sbin/rpc.lockd/lock_proc.c
+index 65477f60..b0bf0ceb 100644
+--- a/usr.sbin/rpc.lockd/lock_proc.c
++++ b/usr.sbin/rpc.lockd/lock_proc.c
+@@ -1217,9 +1217,33 @@ nlm4_free_all_4_svc(nlm_notify *arg, struct svc_req *rqstp)
+  * Returns:	Nothing
+  */
+ void *
+-nlm_sm_notify_0_svc(struct nlm_sm_status *arg, struct svc_req *rqstp __unused)
++nlm_sm_notify_0_svc(struct nlm_sm_status *arg, struct svc_req *rqstp)
+ {
+ 	static char dummy;
++	struct sockaddr *sa = getrpcaddr(rqstp);
++	int local = 0;
++
++	/*
++	 * Only our own statd calls this, on "localhost".  NLM_SM is
++	 * registered on the network with the rest of NLM, and this took
++	 * the word of anyone that a client had restarted and released its
++	 * locks.
++	 */
++	switch (sa->sa_family) {
++	case AF_INET:
++		local = ((struct sockaddr_in *)sa)->sin_addr.s_addr ==
++		    htonl(INADDR_LOOPBACK);
++		break;
++	case AF_INET6:
++		local = IN6_IS_ADDR_LOOPBACK(
++		    &((struct sockaddr_in6 *)sa)->sin6_addr);
++		break;
++	}
++	if (!local) {
++		syslog(LOG_WARNING,
++		    "nlm_sm_notify: refused a request not from this host");
++		return (&dummy);
++	}
+ 	notify(arg->mon_name, arg->state);
+ 	return (&dummy);
+ }
+-- 
+2.54.0 (Apple Git-157)
+

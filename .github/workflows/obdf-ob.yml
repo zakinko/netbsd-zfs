@@ -1,0 +1,73 @@
+name: openbsd-nfs-final
+on:
+  push:
+    branches: [obdf-final-1222]
+    paths: [ci/obdf/run-ob]
+concurrency:
+  group: obdf-ob
+  cancel-in-progress: true
+jobs:
+  ob:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: openbsd src 82b37419 with the six patches; 0007-0009 kept for phase B
+        run: |
+          set -e
+          git clone -q --filter=blob:none --no-checkout https://github.com/openbsd/src.git ci/obdf/src
+          cd ci/obdf/src
+          git sparse-checkout set --cone sys include sbin/mountd usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/portmap regress/sys/nfs
+          git checkout -q 82b37419f2812d0bdf129b07939dc47d6bd256e8
+          git log -1 --format='%H %ci'
+          git apply -v -p0 ../../obsd-nfs/openbsd-nfs-sec-2026-12-18.diff 2>&1 | grep -E '^(Applied|error|Hunk)'
+          for p in ../ob-patches/*.patch; do git apply --check -v $p 2>&1 | grep -E '^(Applied|error|Hunk)' || true; done
+          rm -rf .git
+      - name: build A in the guest
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "8.0"
+          mem: 6144
+          cpu: 4
+          usesh: true
+          sync: rsync
+          run: sh ci/obdf/ob.sh build A
+      - name: boot A
+        run: |
+          ssh openbsd 'shutdown -r now' || true
+          sleep 40
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
+      - name: A, the new checks
+        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh new" 2>&1 | tee A-new.out
+      - name: A, the SYMLINK that is expected to panic
+        run: |
+          timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh panic" 2>&1 | tee A-panic.out || true
+          sleep 60
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
+          ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a A-panic.out
+      - name: build B (A plus 0007-0009)
+        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh build B" 2>&1 | tee B-build.out
+      - name: boot B
+        run: |
+          ssh openbsd 'shutdown -r now' || true
+          sleep 40
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
+      - name: B, the new checks
+        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh new" 2>&1 | tee B-new.out
+      - name: B, the SYMLINK that panicked A
+        run: |
+          timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh panic" 2>&1 | tee B-panic.out || true
+          sleep 5
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
+          ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a B-panic.out
+      - name: B, the checks of 2026-12-18 again
+        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh old" 2>&1 | tee B-old.out
+      - name: B, calls from the other host
+        run: |
+          sudo apt-get install -y -qq libtirpc-dev socat >/dev/null
+          sh ci/obsd-nfs/ext.sh 2>&1 | tee B-ext.out || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obdf-ob
+          path: '*.out'
