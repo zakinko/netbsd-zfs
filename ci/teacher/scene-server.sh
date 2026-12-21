@@ -41,6 +41,14 @@ else
 	zpool create -f tank /var/tmp/tank.img
 	P=tank POOL=tank
 fi
+zpool history $POOL | head -5
+zpool get -H all $POOL | grep feature@ | awk '{print $2, $3}' | tr '\n' ' '; echo
+# OWNER_RIGHTS@ needs the pool feature; a pool that lacks it (the rpool
+# the installer made, seen disabled) takes it with zpool set.
+if zpool get -H -o value feature@acl_owner_rights $POOL | grep -q disabled; then
+	echo "enabling feature@acl_owner_rights on $POOL"
+	zpool set feature@acl_owner_rights=enabled $POOL
+fi
 zfs create -o aclmode=passthrough -o aclinherit=passthrough $P/or
 zfs create -o aclinherit=passthrough -o aclscope=directory $P/as
 zfs create -o aclmode=passthrough -o aclinherit=passthrough $P/plain
