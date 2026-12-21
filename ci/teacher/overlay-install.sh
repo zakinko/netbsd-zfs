@@ -21,7 +21,7 @@ B=/var/backups/netbsd-zfs-acl
 mkdir -p "$B"
 # What exists now and will be replaced.
 sed 's|^\./||' FILES | while read -r p; do
-	[ -e "/$p" ] || [ -h "/$p" ] && echo "./$p"
+	if [ -e "/$p" ] || [ -h "/$p" ]; then echo "./$p"; fi
 done >"$B/replaced.list"
 tar -C / -cf "$B/replaced.tar" -T "$B/replaced.list"
 echo "kept $(wc -l <"$B/replaced.list") files in $B/replaced.tar"

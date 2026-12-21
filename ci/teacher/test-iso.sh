@@ -1,6 +1,6 @@
 #!/bin/sh
 #
-# Install from the ISO with root on ZFS (anita, with the patch that
+# Install what the ISO carries with root on ZFS (anita, with the patch that
 # knows the menu entry), let the installed system take an ssh key, boot
 # it under qemu with its port 22 at 127.0.0.1:2222, and leave
 # "ssh netbsd" reaching it.
@@ -23,13 +23,21 @@ fi
 [ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
 KEY=$(cat ~/.ssh/id_ed25519.pub)
 
+# anita installs amd64 only from a release tree, so the tree is taken
+# out of the ISO: the sets installed are the ones on it.
+X=$WORK/iso-tree
+rm -rf "$X" && mkdir -p "$X"
+bsdtar -C "$X" -xf "$ISO"
+chmod -R u+w "$X"
+ls "$X/amd64" "$X/amd64/installation" "$X/amd64/binary/sets"
+
 WD=$WORK/anita-wd
 rm -rf "$WD"
 cd "$WORK/anita-$ANITA_VER"
 python3 ./anita --vmm qemu --workdir "$WD" \
     --disk-size 8G --memory-size 2G --zfs-root --qemu-args "-accel kvm" \
     --run "mount | grep ' on / '; uname -a; echo dhcpcd=YES >>/etc/rc.conf; echo sshd=YES >>/etc/rc.conf; mkdir -p /root/.ssh; echo '$KEY' >/root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys; mount | grep -q ' on / type zfs' && echo ZFS-ROOT-\"OK\"" \
-    boot "$ISO" 2>&1 | tee "$LOG"
+    boot "$X/amd64/" 2>&1 | tee "$LOG"
 grep -q 'ZFS-ROOT-OK' "$LOG" || { echo "root is not on ZFS"; exit 1; }
 ls -l "$WD"
 
