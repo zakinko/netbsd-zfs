@@ -1,0 +1,13 @@
+diff --git a/distrib/sets/lists/modules/mi b/distrib/sets/lists/modules/mi
+index 4bdb875eebab..bd07f78de1c0 100644
+--- a/distrib/sets/lists/modules/mi
++++ b/distrib/sets/lists/modules/mi
+@@ -351,6 +351,8 @@
+ ./@MODULEDIR@/nfs/nfs.kmod			modules-base-kernel	kmod
+ ./@MODULEDIR@/nfsserver				modules-base-kernel	kmod
+ ./@MODULEDIR@/nfsserver/nfsserver.kmod		modules-base-kernel	kmod
++./@MODULEDIR@/nfsv4				modules-base-kernel	kmod
++./@MODULEDIR@/nfsv4/nfsv4.kmod			modules-base-kernel	kmod
+ ./@MODULEDIR@/nilfs				modules-base-kernel	kmod
+ ./@MODULEDIR@/nilfs/nilfs.kmod			modules-base-kernel	kmod
+ ./@MODULEDIR@/npf				modules-base-kernel	kmod

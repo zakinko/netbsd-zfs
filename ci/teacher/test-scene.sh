@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# With "ssh netbsd" reaching the system under test: build the scene on
+# it, run it there and from this Linux runner over NFSv4.1, and judge
+# both.  Logs go to OUT.
+#
+#   test-scene.sh OUT
+
+set -u
+TOP=$(cd "$(dirname "$0")/../.." && pwd)
+OUT=$1
+mkdir -p "$OUT"
+T=$TOP/ci/teacher
+scp -q "$T/scene-server.sh" "$T/scene-local.sh" netbsd:/var/tmp/
+ssh netbsd 'sh /var/tmp/scene-server.sh' 2>&1 | tee "$OUT/scene-server.txt"
+grep -q SCENE-SERVER-READY "$OUT/scene-server.txt" || exit 1
+ssh netbsd 'sh /var/tmp/scene-local.sh' 2>&1 | tee "$OUT/scene-local.txt"
+ssh -f -N -o ExitOnForwardFailure=yes -L 2049:127.0.0.1:2049 netbsd
+sleep 2
+sh "$T/scene-nfs.sh" "$OUT/scene-nfs.txt"
+ssh netbsd 'dmesg | tail -30' >"$OUT/dmesg.txt" 2>&1
+r=0
+echo "=== local"; sh "$T/verdict.sh" "$OUT/scene-local.txt" 8 || r=1
+echo "=== NFSv4.1 from Linux"; sh "$T/verdict.sh" "$OUT/scene-nfs.txt" 8 || r=1
+exit $r

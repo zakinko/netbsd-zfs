@@ -1,0 +1,24 @@
+#!/bin/sh
+#
+# PROVIDE: nfsv4d
+# REQUIRE: mountd
+#
+# The NFSv4 server of the work: the nfsv4 module, and nfsv4d, which
+# accepts the connections on port 2049 and hands them to it.  Not the
+# base nfsd: set nfs_server=NO when this one is on.
+
+$_rc_subr_loaded . /etc/rc.subr
+
+name="nfsv4d"
+rcvar=$name
+command="/usr/sbin/${name}"
+command_args="/var/db/nfsv4.stable &"
+start_precmd="nfsv4d_precmd"
+
+nfsv4d_precmd()
+{
+	modstat nfsv4 >/dev/null 2>&1 || modload nfsv4
+}
+
+load_rc_config $name
+run_rc_command "$1"

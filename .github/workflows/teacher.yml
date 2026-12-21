@@ -1,0 +1,206 @@
+name: teacher
+
+# A NetBSD to try group-shared areas on ZFS with, locally and over NFSv4:
+# the kernel and modules of zakinko/NetBSD-src (the NFSv4 server, on
+# current; ci/teacher/NBSRC_REV) with the root-on-ZFS installer of this
+# repository, and OpenZFS of zakinko/zfs with OWNER_RIGHTS@ and
+# aclscope=directory (ci/teacher/OPENZFS_REV).  Two forms come out of one
+# build: an install ISO, and a tar.gz to lay over NetBSD 11.0.  Each is
+# installed under qemu and the scene of ci/teacher/scene-*.sh run on it,
+# on the server and from a Linux NFSv4.1 client.  Only on request: the
+# release build alone takes about two hours.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  user:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out OpenZFS and the NFS tree's userland sources
+        run: |
+          git init -q openzfs
+          git -C openzfs remote add origin https://github.com/zakinko/zfs.git
+          git -C openzfs fetch -q --depth 1 origin "$(cat ci/teacher/OPENZFS_REV)"
+          git -C openzfs checkout -q FETCH_HEAD
+          git init -q nbs
+          git -C nbs remote add origin https://github.com/zakinko/NetBSD-src.git
+          git -C nbs config core.sparseCheckout true
+          printf '%s\n' /bin/setfacl/ /bin/getfacl/ /lib/libc/posix1e/ /sys/sys/ /ci/nfsv4/nfsv4d.c \
+              >nbs/.git/info/sparse-checkout
+          git -C nbs fetch -q --depth 1 --filter=blob:none origin "$(cat ci/teacher/NBSRC_REV)"
+          git -C nbs checkout -q FETCH_HEAD
+
+      - name: Build on NetBSD 11.0
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: "11.0"
+          mem: 4096
+          cpu: 3
+          prepare: |
+            /usr/sbin/pkg_add autoconf automake libtool-base gmake gettext-tools
+          run: |
+            sh ci/build-openzfs-user.sh openzfs openzfs-user
+            sh ci/teacher/build-tools.sh nbs tools
+
+      - name: Pack it
+        run: tar -cf user.tar openzfs-user/root openzfs-user/static tools
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: user
+          path: user.tar
+          retention-days: 7
+
+  build:
+    needs: user
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make room on the runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+              /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h /
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q build-essential zlib1g-dev genisoimage
+
+      - name: Check out the NFS tree
+        run: |
+          git init -q nbsrc/src
+          git -C nbsrc/src remote add origin https://github.com/zakinko/NetBSD-src.git
+          git -C nbsrc/src fetch -q --depth 1 origin "$(cat ci/teacher/NBSRC_REV)"
+          git -C nbsrc/src checkout -q FETCH_HEAD
+          git -C nbsrc/src log -1 --format='%H %cd %s'
+
+      # The tools and the objects of the last build of the same tree, so
+      # that a second run is an update build (build.sh -u).  build.sh's
+      # cross compiler has no ccache hook; the object cache stands in.
+      - uses: actions/cache@v4
+        with:
+          path: |
+            nbsrc/tools
+            nbsrc/obj
+          key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-${{ github.run_id }}
+          restore-keys: |
+            teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-
+            teacher-
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: user
+
+      - name: Put OpenZFS's static commands in the tree
+        run: |
+          tar -xf user.tar
+          mkdir -p nbsrc/src/distrib/common/openzfs
+          cp openzfs-user/static/zpool openzfs-user/static/mount_zfs \
+              nbsrc/src/distrib/common/openzfs/
+
+      - name: Build release
+        run: PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh release
+
+      - name: Build zfs.kmod against the release's kernel
+        run: |
+          git init -q openzfs
+          git -C openzfs remote add origin https://github.com/zakinko/zfs.git
+          git -C openzfs fetch -q --depth 1 origin "$(cat ci/teacher/OPENZFS_REV)"
+          git -C openzfs checkout -q FETCH_HEAD
+          sh ci/teacher/kmod-trunk.sh openzfs
+          sh ci/build-openzfs-kmod.sh openzfs
+
+      - name: Put OpenZFS and nfsv4d into the sets
+        run: |
+          sh ci/openzfs-sets.sh openzfs-user nbsrc/openzfs-kmod/zfs.kmod
+          sh ci/teacher/extra-sets.sh tools
+
+      - name: Build ISO
+        run: PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh iso-image
+
+      - name: Make the tar.gz
+        run: |
+          mkdir -p dist
+          cp nbsrc/rel/images/NetBSD-*-amd64.iso dist/
+          ver=$(cd nbsrc/rel/images && ls NetBSD-*-amd64.iso | sed 's/^NetBSD-\(.*\)-amd64\.iso$/\1/')
+          sh ci/teacher/make-overlay.sh openzfs-user tools "$PWD/dist/netbsd-zfs-acl-$ver-for-11.0-amd64.tar.gz"
+          (cd dist && sha256sum * >SHA256)
+          cat dist/SHA256
+          git -C nbsrc/src rev-parse HEAD >dist/NBSRC_REV
+          cp ci/teacher/OPENZFS_REV dist/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 30
+          compression-level: 0
+
+  test-iso:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 python3-pexpect genisoimage
+          sudo chmod 666 /dev/kvm
+      - name: Install from the ISO with root on ZFS, and boot it
+        run: sh ci/teacher/test-iso.sh dist/NetBSD-*-amd64.iso
+      - name: The scene, on the server and over NFSv4.1
+        run: sh ci/teacher/test-scene.sh "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-iso
+          path: |
+            out
+            nbsrc/anita-teacher.log
+            nbsrc/iso-serial.log
+          retention-days: 30
+
+  test-overlay:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.0'
+          cpu: 2
+          mem: 4096
+          sync: rsync
+          copyback: false
+          run: uname -a
+      - name: Lay the tar.gz over NetBSD 11.0 and reboot into it
+        run: sh ci/teacher/test-overlay.sh dist/netbsd-zfs-acl-*.tar.gz
+      - name: The scene, on the server and over NFSv4.1
+        run: sh ci/teacher/test-scene.sh "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-overlay
+          path: out
+          retention-days: 30

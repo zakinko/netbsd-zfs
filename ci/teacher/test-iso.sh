@@ -1,0 +1,58 @@
+#!/bin/sh
+#
+# Install from the ISO with root on ZFS (anita, with the patch that
+# knows the menu entry), let the installed system take an ssh key, boot
+# it under qemu with its port 22 at 127.0.0.1:2222, and leave
+# "ssh netbsd" reaching it.
+#
+#   test-iso.sh <ISO>
+
+set -eu
+TOP=$(cd "$(dirname "$0")/../.." && pwd)
+ISO=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+WORK=${WORK:-$TOP/nbsrc}
+ANITA_VER=2.18
+LOG=$WORK/anita-teacher.log
+mkdir -p "$WORK"
+if [ ! -d "$WORK/anita-$ANITA_VER" ]; then
+	curl -sSfL -o "$WORK/anita-$ANITA_VER.tar.gz" \
+	    "https://www.gson.org/netbsd/anita/download/anita-$ANITA_VER.tar.gz"
+	tar xzf "$WORK/anita-$ANITA_VER.tar.gz" -C "$WORK"
+	patch -f -p1 -d "$WORK/anita-$ANITA_VER" <"$TOP/ci/anita-zfs-root.patch"
+fi
+[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N '' -f ~/.ssh/id_ed25519
+KEY=$(cat ~/.ssh/id_ed25519.pub)
+
+WD=$WORK/anita-wd
+rm -rf "$WD"
+cd "$WORK/anita-$ANITA_VER"
+python3 ./anita --vmm qemu --workdir "$WD" \
+    --disk-size 8G --memory-size 2G --zfs-root --qemu-args "-accel kvm" \
+    --run "mount | grep ' on / '; uname -a; echo dhcpcd=YES >>/etc/rc.conf; echo sshd=YES >>/etc/rc.conf; mkdir -p /root/.ssh; echo '$KEY' >/root/.ssh/authorized_keys; chmod 700 /root/.ssh; chmod 600 /root/.ssh/authorized_keys; mount | grep -q ' on / type zfs' && echo ZFS-ROOT-\"OK\"" \
+    boot "$ISO" 2>&1 | tee "$LOG"
+grep -q 'ZFS-ROOT-OK' "$LOG" || { echo "root is not on ZFS"; exit 1; }
+ls -l "$WD"
+
+qemu-system-x86_64 -accel kvm -m 3072 -smp 2 \
+    -drive file="$WD/wd0.img",format=raw,media=disk \
+    -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 \
+    -device e1000,netdev=n0 -display none \
+    -serial file:"$WORK/iso-serial.log" -pidfile "$WORK/qemu.pid" -daemonize
+mkdir -p ~/.ssh
+cat >>~/.ssh/config <<EOT
+Host netbsd
+	HostName 127.0.0.1
+	Port 2222
+	User root
+	StrictHostKeyChecking no
+	UserKnownHostsFile /dev/null
+	LogLevel ERROR
+	ServerAliveInterval 30
+EOT
+i=0
+until ssh -o ConnectTimeout=5 netbsd true 2>/dev/null; do
+	i=$((i + 1))
+	[ $i -lt 60 ] || { echo "no ssh"; tail -40 "$WORK/iso-serial.log"; exit 1; }
+	sleep 5
+done
+ssh netbsd 'uname -a; mount | grep " on / "'
