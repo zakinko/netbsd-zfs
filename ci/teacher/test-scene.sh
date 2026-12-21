@@ -19,7 +19,10 @@ ssh -f -N -o ExitOnForwardFailure=yes -L 2049:127.0.0.1:2049 netbsd
 sleep 2
 sh "$T/scene-nfs.sh" "$OUT/scene-nfs.txt"
 ssh netbsd 'dmesg | tail -30' >"$OUT/dmesg.txt" 2>&1
+scp -q "$T/vnd-race.sh" "$T/vnd-race.c" netbsd:/var/tmp/
+ssh netbsd 'sh /var/tmp/vnd-race.sh /var/tmp' 2>&1 | tee "$OUT/vnd-race.txt"
 r=0
+echo "=== kern/60104"; grep -q VND-RACE-OK "$OUT/vnd-race.txt" && echo "vnd: no panic" || { echo "vnd: FAILED"; r=1; }
 echo "=== local"; sh "$T/verdict.sh" "$OUT/scene-local.txt" 8 || r=1
 echo "=== NFSv4.1 from Linux"; sh "$T/verdict.sh" "$OUT/scene-nfs.txt" 8 || r=1
 exit $r

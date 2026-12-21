@@ -27,8 +27,7 @@ KEY=$(cat ~/.ssh/id_ed25519.pub)
 # out of the ISO: the sets installed are the ones on it.
 X=$WORK/iso-tree
 rm -rf "$X" && mkdir -p "$X"
-bsdtar -C "$X" -xf "$ISO"
-chmod -R u+w "$X"
+bsdtar -C "$X" -xf "$ISO" amd64
 ls "$X/amd64" "$X/amd64/installation" "$X/amd64/binary/sets"
 
 WD=$WORK/anita-wd

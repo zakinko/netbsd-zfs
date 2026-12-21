@@ -59,6 +59,7 @@ setfacl -m "$GRP" /tank/plain/area
 # the group may do to the files (fdi) and to the directory itself (d).
 chmod 0700 /tank/as/area
 setfacl -b /tank/as/area
+chmod 0700 /tank/as/area
 setfacl -a 0 g:proj:rwpdaARWcs:fdi:allow /tank/as/area
 setfacl -a 0 g:proj:rwxpDaRcs:d:allow /tank/as/area
 for d in or as plain; do
@@ -81,6 +82,7 @@ else
 fi
 /etc/rc.d/nfsv4d onestart
 sleep 2
+tail -5 /var/log/nfsv4d.log 2>/dev/null || :
 modstat | grep -E '^(xdr|oncrpc|nfsv4|zfs)[[:space:]]'
 netstat -an -f inet | grep '\.2049 '
 echo SCENE-SERVER-READY

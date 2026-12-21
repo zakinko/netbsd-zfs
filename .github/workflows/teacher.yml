@@ -18,12 +18,29 @@ on:
     paths: ['ci/**', 'patches/**', '.github/workflows/teacher.yml']
   workflow_dispatch:
 
+permissions:
+  contents: read
+  actions: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  # ci/teacher/REUSE_RUN, when present, names an earlier run whose build
+  # the tests take instead of building again: for work on the tests only.
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      reuse: ${{ steps.r.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: r
+        run: echo "reuse=$(cat ci/teacher/REUSE_RUN 2>/dev/null || :)" >>"$GITHUB_OUTPUT"
+
   user:
+    needs: plan
+    if: needs.plan.outputs.reuse == ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -66,7 +83,8 @@ jobs:
           retention-days: 7
 
   build:
-    needs: user
+    needs: [plan, user]
+    if: needs.plan.outputs.reuse == ''
     runs-on: ubuntu-latest
     timeout-minutes: 350
     steps:
@@ -90,6 +108,10 @@ jobs:
           git -C nbsrc/src fetch -q --depth 1 origin "$(cat ci/teacher/NBSRC_REV)"
           git -C nbsrc/src checkout -q FETCH_HEAD
           git -C nbsrc/src log -1 --format='%H %cd %s'
+          # A fresh checkout makes every source newer than the cached
+          # objects and the update build would redo them all.  The
+          # patches are applied after this and so still count as new.
+          find nbsrc/src -path nbsrc/src/.git -prune -o -type f -exec touch -h -d 2000-01-01 {} +
 
       # The tools and the objects of the last build of the same tree, so
       # that a second run is an update build (build.sh -u).  build.sh's
@@ -100,6 +122,9 @@ jobs:
             nbsrc/tools
             nbsrc/obj
           key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-${{ github.run_id }}
+          # The objects of a build with other patches serve too: every
+          # file a patch touches is newer than them.  A patch taken out
+          # would leave its objects behind, so drop the cache then.
           restore-keys: |
             teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-
             teacher-
@@ -155,15 +180,21 @@ jobs:
           compression-level: 0
 
   test-iso:
-    needs: build
+    needs: [plan, build]
+    if: always() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.reuse != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           name: dist
           path: dist
+      - if: needs.plan.outputs.reuse != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.plan.outputs.reuse }}" -R "$GITHUB_REPOSITORY" -n dist -D dist
       - name: Install host dependencies
         run: |
           sudo apt-get update -q
@@ -184,15 +215,21 @@ jobs:
           retention-days: 30
 
   test-overlay:
-    needs: build
+    needs: [plan, build]
+    if: always() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && needs.plan.outputs.reuse != ''))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
+        if: needs.plan.outputs.reuse == ''
         with:
           name: dist
           path: dist
+      - if: needs.plan.outputs.reuse != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ needs.plan.outputs.reuse }}" -R "$GITHUB_REPOSITORY" -n dist -D dist
       - uses: vmactions/netbsd-vm@v1
         with:
           release: '11.0'

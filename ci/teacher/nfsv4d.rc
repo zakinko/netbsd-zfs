@@ -17,7 +17,7 @@ start_precmd="nfsv4d_precmd"
 
 nfsv4d_precmd()
 {
-	modstat nfsv4 >/dev/null 2>&1 || modload nfsv4
+	modstat nfsv4 2>/dev/null | grep -q "^nfsv4[[:space:]]" || modload nfsv4
 }
 
 load_rc_config $name
