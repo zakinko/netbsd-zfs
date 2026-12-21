@@ -35,6 +35,7 @@ jobs:
           git -C openzfs remote add origin https://github.com/zakinko/zfs.git
           git -C openzfs fetch -q --depth 1 origin "$(cat ci/teacher/OPENZFS_REV)"
           git -C openzfs checkout -q FETCH_HEAD
+          for p in ci/teacher/zfs-patches/*.patch; do git -C openzfs apply "$PWD/$p"; done
           git init -q nbs
           git -C nbs remote add origin https://github.com/zakinko/NetBSD-src.git
           git -C nbs config core.sparseCheckout true
@@ -123,6 +124,7 @@ jobs:
           git -C openzfs remote add origin https://github.com/zakinko/zfs.git
           git -C openzfs fetch -q --depth 1 origin "$(cat ci/teacher/OPENZFS_REV)"
           git -C openzfs checkout -q FETCH_HEAD
+          for p in ci/teacher/zfs-patches/*.patch; do git -C openzfs apply "$PWD/$p"; done
           sh ci/teacher/kmod-trunk.sh openzfs
           sh ci/build-openzfs-kmod.sh openzfs
 

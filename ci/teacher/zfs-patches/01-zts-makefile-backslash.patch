@@ -1,0 +1,14 @@
+The line before aclscope/cleanup.ksh ends in two backslashes, so make
+takes the next name with a leading space as a target of its own and
+stops: "No rule to make target ' functional/acl/aclscope/cleanup.ksh'".
+
+--- a/tests/zfs-tests/tests/Makefile.am
++++ b/tests/zfs-tests/tests/Makefile.am
+@@ -458,6 +458,6 @@
+ 	functional/acl/aclscope/aclscope_005_pos.ksh \
+ 	functional/acl/aclscope/aclscope_006_pos.ksh \
+-	functional/acl/aclscope/aclscope_009_pos.ksh \\
++	functional/acl/aclscope/aclscope_009_pos.ksh \
+ 	functional/acl/aclscope/cleanup.ksh \
+ 	functional/acl/aclscope/setup.ksh \
+ 	functional/acl/off/cleanup.ksh \
