@@ -140,8 +140,16 @@ jobs:
           cp openzfs-user/static/zpool openzfs-user/static/mount_zfs \
               nbsrc/src/distrib/common/openzfs/
 
+      # The cached tools are reconfigured in place when the runner's
+      # platform string differs from the one they were built on, and
+      # gcc's configure then fails to link mpc.  Build the tools afresh
+      # once if the release does not get through.
       - name: Build release
-        run: PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh release
+        run: |
+          PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh release || {
+              rm -rf nbsrc/tools nbsrc/obj/tools
+              PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh release
+          }
 
       - name: Build zfs.kmod against the release's kernel
         run: |
