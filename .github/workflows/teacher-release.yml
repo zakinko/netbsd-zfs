@@ -41,8 +41,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Assets given to create go up in parallel onto the draft, and
+          # the uploads came back 404; create first, then upload in turn.
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
               --prerelease --title "$GITHUB_REF_NAME" \
-              --notes-file release/teacher/RELEASE.md \
-              dist/*.iso dist/*.tar.gz dist/test-logs.tar.gz dist/SHA256 \
-              release/teacher/RELEASE.md
+              --notes-file release/teacher/RELEASE.md
+          for f in dist/*.iso dist/*.tar.gz dist/SHA256 \
+              release/teacher/RELEASE.md; do
+                  gh release upload "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" "$f"
+          done
