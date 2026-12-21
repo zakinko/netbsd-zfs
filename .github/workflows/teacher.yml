@@ -225,6 +225,8 @@ jobs:
         run: BOOTCOM=$PWD/dist/test/boot-com.iso sh ci/teacher/test-iso.sh dist/NetBSD-*-amd64.iso
       - name: The scene, on the server and over NFSv4.1
         run: sh ci/teacher/test-scene.sh "$PWD/out"
+      - name: Reboot from rpool after the scene
+        run: bash ci/teacher/test-reboot.sh "$PWD/out" | tee out/reboot.txt && grep -q REBOOT-OK out/reboot.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
