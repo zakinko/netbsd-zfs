@@ -181,6 +181,15 @@ jobs:
       - name: Build ISO
         run: PATCHES=$PWD/ci/teacher/patches sh ci/build-iso.sh iso-image
 
+      # boot-com.iso, which the test installs from, was made by the
+      # release step from DESTDIR as it was then; make it again so its
+      # system is the ISO's.
+      - name: Rebuild boot-com.iso
+        run: |
+          cd nbsrc/src/distrib/amd64/cdroms/bootcd-com
+          ../../../../../tools/bin/nbmake-amd64 cleandir
+          ../../../../../tools/bin/nbmake-amd64 release
+
       - name: Make the tar.gz
         run: |
           mkdir -p dist
