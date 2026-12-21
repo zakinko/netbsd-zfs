@@ -66,4 +66,4 @@ until ssh -o ConnectTimeout=5 netbsd true 2>/dev/null; do
 	[ $i -lt 60 ] || { echo "no ssh"; tail -40 "$WORK/iso-serial.log"; exit 1; }
 	sleep 5
 done
-ssh netbsd 'uname -a; mount | grep " on / "; ls -l /root/written-just-before-halt || echo "the write just before halt did not survive"'
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; uname -a; mount | grep " on / "; ls -l /root/written-just-before-halt || echo "the write just before halt did not survive"'

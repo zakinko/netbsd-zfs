@@ -11,16 +11,18 @@ TOP=$(cd "$(dirname "$0")/../.." && pwd)
 OUT=$1
 mkdir -p "$OUT"
 T=$TOP/ci/teacher
+# sshd gives a command run as root /usr/bin:/bin only; the scene needs
+# /sbin and /usr/sbin, so each command sets PATH itself.
 scp -q "$T/scene-server.sh" "$T/scene-local.sh" netbsd:/var/tmp/
-ssh netbsd 'sh /var/tmp/scene-server.sh' 2>&1 | tee "$OUT/scene-server.txt"
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; sh /var/tmp/scene-server.sh' 2>&1 | tee "$OUT/scene-server.txt"
 grep -q SCENE-SERVER-READY "$OUT/scene-server.txt" || exit 1
-ssh netbsd 'sh /var/tmp/scene-local.sh' 2>&1 | tee "$OUT/scene-local.txt"
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; sh /var/tmp/scene-local.sh' 2>&1 | tee "$OUT/scene-local.txt"
 ssh -f -N -o ExitOnForwardFailure=yes -L 2049:127.0.0.1:2049 netbsd
 sleep 2
 sh "$T/scene-nfs.sh" "$OUT/scene-nfs.txt"
-ssh netbsd 'dmesg | tail -30' >"$OUT/dmesg.txt" 2>&1
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; dmesg | tail -30' >"$OUT/dmesg.txt" 2>&1
 scp -q "$T/vnd-race.sh" "$T/vnd-race.c" netbsd:/var/tmp/
-ssh netbsd 'sh /var/tmp/vnd-race.sh /var/tmp' 2>&1 | tee "$OUT/vnd-race.txt"
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; sh /var/tmp/vnd-race.sh /var/tmp' 2>&1 | tee "$OUT/vnd-race.txt"
 r=0
 echo "=== kern/60104"; grep -q VND-RACE-OK "$OUT/vnd-race.txt" && echo "vnd: no panic" || { echo "vnd: FAILED"; r=1; }
 echo "=== local"; sh "$T/verdict.sh" "$OUT/scene-local.txt" 8 || r=1
