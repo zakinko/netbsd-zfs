@@ -15,32 +15,44 @@
 PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH
 cd "$1" || exit 1
 r=0
-cc -o rst rst.c && cc -o aio-user aio-user.c -lrt || exit 1
+cc -o rst rst.c && cc -o aio-user aio-user.c -lrt &&
+    cc -o aio-dev aio-dev.c -lrt || exit 1
 id regru >/dev/null 2>&1 || useradd -m -s /bin/sh regru
 cp aio-user ~regru/ && chown regru ~regru/aio-user
 sync
 su regru -c ~regru/aio-user || r=1
+# Several pieces, both directions, on a disk.
+dd if=/dev/zero of=/var/tmp/regress/aio.img bs=1m count=4 2>/dev/null
+vnconfig vnd3 /var/tmp/regress/aio.img &&
+    { ./aio-dev /dev/rvnd3d || r=1; vnconfig -u vnd3; } || r=1
+rm -f /var/tmp/regress/aio.img
 # regru may look up names in d but read nothing; f itself is 0644.
+# The controls: root reads f through the snapshot, and regru can see f
+# is there (lookup), so a refusal is the read being refused.
 P=$(zfs list -H -o name /scene)/snapt
 zfs destroy -r $P 2>/dev/null
-zfs create -o aclscope=directory -o aclinherit=passthrough $P
-mkdir /scene/snapt/d; chmod 0700 /scene/snapt/d
-setfacl -a 0 u:regru:x::allow /scene/snapt/d
-echo secret >/scene/snapt/d/f; chmod 0644 /scene/snapt/d/f
-zfs snapshot $P@s
-if su regru -c "cat /scene/snapt/d/f" >/dev/null 2>&1; then
-	echo "live: regru READ the file"; r=1
+S=/scene/snapt/.zfs/snapshot/s/d/f
+if zfs create -o aclscope=directory -o aclinherit=passthrough $P &&
+    mkdir /scene/snapt/d && chmod 0700 /scene/snapt/d &&
+    setfacl -a 0 u:regru:x::allow /scene/snapt/d &&
+    echo secret >/scene/snapt/d/f && chmod 0644 /scene/snapt/d/f &&
+    zfs snapshot $P@s && grep -q secret $S &&
+    su regru -c "test -e /scene/snapt/d/f && test -e $S"; then
+	for f in /scene/snapt/d/f $S; do
+		if su regru -c "cat $f" >/dev/null 2>&1; then
+			echo "regru READ $f"; r=1
+		else
+			echo "regru kept out of $f"
+		fi
+	done
 else
-	echo "live: regru kept out"
-fi
-if su regru -c "cat /scene/snapt/.zfs/snapshot/s/d/f" >/dev/null 2>&1; then
-	echo "snapshot: regru READ the file"; r=1
-else
-	echo "snapshot: regru kept out"
+	echo "snapshot setup or its controls failed"; r=1
 fi
 zfs destroy -r $P
 pgrep -x nfsv4d >/dev/null || { echo "nfsv4d is not running"; exit 1; }
-./rst 300; sleep 2
+# Stopped, nfsv4d cannot accept before the resets: every one of them
+# is then aborted in its queue.
+pkill -STOP -x nfsv4d; ./rst 300; pkill -CONT -x nfsv4d; sleep 2
 if pgrep -x nfsv4d >/dev/null; then echo "nfsv4d alive after the resets"
 else echo "nfsv4d DIED after the resets"; r=1; fi
 /etc/rc.d/nfsv4d onestop; sleep 1

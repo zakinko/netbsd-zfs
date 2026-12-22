@@ -27,17 +27,21 @@ check() {	# mnt label action rc
 	r=ok
 	as m2 "cat $f" || r="m2 cannot read"
 	[ "$r" = ok ] && { as m2 "echo m2 >> $f" || r="m2 cannot write"; }
+	# out has to be able to run something there at all, or a refused
+	# cat says nothing.
+	[ "$r" = ok ] && { as out "test -e $1/area" || r="out cannot even look"; }
 	[ "$r" = ok ] && { as out "cat $f" && r="out can read"; }
 	if [ "$r" = ok ]; then
 		echo "PASS $2 $3 (rc=$4)"
 	else
 		echo "BROKEN $2 $3 (rc=$4): $r"
 	fi
-	timeout 60 sudo nfs4_getfacl "$f" 2>&1 | sed 's/^/      /'
+	timeout 60 sudo -u m2 nfs4_getfacl "$f" 2>&1 | sed 's/^/      /'
 }
 act() {		# mnt label action-as-m1
 	f=$1/area/f
-	timeout 60 sudo rm -f "$f"
+	# Not as root: the exports do not map root.
+	as m1 "rm -f $f" || as m2 "rm -f $f"
 	as m1 "umask 077; echo m1 > $f"
 	as m1 "$3"; rc=$?
 	check "$1" "$2" "$3" $rc

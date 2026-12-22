@@ -21,6 +21,9 @@ check() {	# area action rc
 	r=ok
 	as m2 "cat $f" || r="m2 cannot read"
 	[ "$r" = ok ] && { as m2 "echo m2 >> $f" || r="m2 cannot write"; }
+	# out has to be able to run something there at all, or a refused
+	# cat says nothing.
+	[ "$r" = ok ] && { as out "test -e $1/area" || r="out cannot even look"; }
 	[ "$r" = ok ] && { as out "cat $f" && r="out can read"; }
 	n=$(getfacl -q "$f" 2>/dev/null | grep -c 'group:scnproj' || :)
 	if [ "$r" = ok ]; then

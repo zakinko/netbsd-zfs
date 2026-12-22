@@ -71,8 +71,8 @@ On NetBSD, compare by eye:
 
 <!-- run: tgz -->
 ```sh
-cd /var/tmp/dl && sha256 netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
-cd /var/tmp/dl && grep tar.gz SHA256
+cd /root/dl && sha256 netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
+cd /root/dl && grep tar.gz SHA256
 ```
 
 ### 2.1 The ISO
@@ -130,13 +130,14 @@ zpool get feature@acl_owner_rights rpool
 ### 2.2 The tar.gz over NetBSD 11.0
 
 On an installed NetBSD 11.0/amd64, as root, in the directory with the
-downloaded files (`/var/tmp/dl` here):
+downloaded files (`/root/dl` here; a directory only root can write to,
+so that nobody can change the files between unpacking and installing):
 
 <!-- run: tgz -->
 ```sh
 uname -r
-cd /var/tmp/dl && tar -xzf netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
-sh /var/tmp/dl/netbsd-zfs-acl-11.99.10-for-11.0-amd64/install.sh
+cd /root/dl && tar -xzf netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
+sh /root/dl/netbsd-zfs-acl-11.99.10-for-11.0-amd64/install.sh
 shutdown -r now
 uname -r
 ls -l /netbsd /netbsd.old
@@ -145,19 +146,22 @@ ls -l /netbsd /netbsd.old
 install.sh puts in /netbsd, the modules under
 /stand/amd64/11.99.10/modules, the OpenZFS commands and libraries in place
 of the base ones of the same names, setfacl and getfacl that know
-`owner_rights@`, and nfsv4d with its rc.d script.  Before that it keeps the
-old kernel as /netbsd.old and every file it replaces in
+`owner_rights@`, and nfsv4d with its rc.d script.  Before that it keeps
+every file it replaces, the kernel among them, in
 /var/backups/netbsd-zfs-acl/replaced.tar (replaced.2.tar and so on if it
 is run again; a second run keeps the first backup), with the lists of
 replaced and added files beside it.  It refuses to run if / is on ZFS,
 if the files were unpacked by a user other than root, or if / has less
-than twice their size free.
+than twice their size free.  It also leaves the old kernel as
+/netbsd.old, to boot by hand (`boot netbsd.old` at the boot prompt) if
+the new one does not come up.  If install.sh is stopped half way, the
+old kernel stays but the ZFS commands may already be the new ones, which
+the old zfs module does not understand; run it again to finish.
 
 To go back to plain 11.0:
 
 <!-- run: tgz -->
 ```sh
-cp -p /netbsd.old /netbsd
 for t in /var/backups/netbsd-zfs-acl/replaced*.tar; do tar -C / -xpf "$t"; done
 shutdown -r now
 uname -r
@@ -316,15 +320,20 @@ release; it loads the `nfsv4` module and takes the connections on port
 2049.  Do not turn on the base `nfs_server` as well.
 
 These exports use AUTH_SYS, where the client says which uid it is and
-the server believes it.  Anyone who can reach port 2049 from a host
-they are root on can claim to be alice.  The exports below have no
-network restriction because the client in this guide comes in through
-an ssh tunnel from 127.0.0.1; on a real network add `-network` and
-`-mask` for the clients' subnet, and keep port 2049 behind a firewall.
+the server believes it.  Anyone who can send to port 2049 can claim to
+be alice.  The client in this guide comes in through an ssh tunnel, so
+it arrives from 127.0.0.1 from an unprivileged port: the exports take
+only 127.0.0.1, and `-noresvport` lets the tunnel in.  That also lets
+in every local user of the server, as anyone but root (root is not
+mapped).  On a real network leave out `-noresvport`, give `-network`
+and `-mask` for the clients' subnet, and keep port 2049 behind a
+firewall.  `setuid=off` keeps a set-id file made over NFS from running
+on the server.
 
 <!-- run: server -->
 ```sh
-printf '%s\n' '/tank/shared -maproot=root -noresvport' '/tank/afs -maproot=root -noresvport' > /etc/exports
+zfs set setuid=off tank
+printf '%s\n' '/tank/shared -noresvport -network 127.0.0.1 -mask 255.255.255.255' '/tank/afs -noresvport -network 127.0.0.1 -mask 255.255.255.255' >> /etc/exports
 cat /etc/exports
 printf '%s\n' rpcbind=YES mountd=YES nfsv4d=YES >> /etc/rc.conf
 /etc/rc.d/rpcbind start
@@ -334,7 +343,9 @@ modstat nfsv4
 netstat -an -f inet | grep '\.2049 '
 ```
 
-With these lines in /etc/rc.conf the three start at boot.
+With these lines in /etc/rc.conf the three start at boot.  On the
+tar.gz system add `zfs=YES` as well, or the pool is not imported and
+mounted at boot (the ISO's installer sets it).
 
 ### 3.6 A Linux client
 
@@ -445,7 +456,8 @@ the first pool) mounted on /scene, with three areas: one with
 OWNER_RIGHTS@, one with aclscope=directory, and a plain one for
 comparison.  They add the users m1, m2 and out (uids 2901-2903) and the
 group scnproj (gid 3900), add /scene/* lines to /etc/exports if missing,
-and try eight ways for a member to shut the group out of a file:
+and start mountd and nfsv4d.  With no pool at all, scene-server.sh makes
+one named `scene` on a 1 GB file, /var/db/scene-pool.img.  They then try eight ways for a member to shut the group out of a file:
 
 <!-- run: server -->
 ```sh
@@ -551,6 +563,9 @@ most of it in the first build.sh.
 - The OpenZFS commands are built not to use aio (NO_AIO=1).  The kernel
   has the fix for aio on devices (patch 10), so this is only a second
   guard.
+- A snapshot that is already mounted under .zfs/snapshot keeps the
+  aclscope its dataset had when it was mounted.  After changing aclscope,
+  unmount the dataset and mount it again, which unmounts its snapshots.
 - NFSv4 here uses AUTH_SYS and numeric ids only.
 - The boot loader does not read ZFS; the kernel and the zfs module are
   read from the FFS boot partition.

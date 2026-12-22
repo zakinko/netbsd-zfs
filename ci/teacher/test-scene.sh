@@ -27,7 +27,7 @@ ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; expor
 # to take ZFS's ACL from the mode as trivial, or cp fails.
 ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH; touch /scene/plain/cpf; cp -p /scene/plain/cpf /tmp/cpf; echo "cp -p rc=$?"' 2>&1 | tee "$OUT/cp-p.txt"
 ssh netbsd 'mkdir -p /var/tmp/regress'
-scp -q "$T/regress/server.sh" "$T/regress/rst.c" "$T/regress/aio-user.c" netbsd:/var/tmp/regress/
+scp -q "$T/regress/server.sh" "$T/regress/rst.c" "$T/regress/aio-user.c" "$T/regress/aio-dev.c" netbsd:/var/tmp/regress/
 ssh netbsd 'sh /var/tmp/regress/server.sh /var/tmp/regress' 2>&1 | tee "$OUT/regress-server.txt"
 r=0
 echo "=== review regressions"; grep -q REGRESS-SERVER-OK "$OUT/regress-server.txt" && echo "aio, nfsv4d: ok" || { echo "aio, nfsv4d: FAILED"; r=1; }

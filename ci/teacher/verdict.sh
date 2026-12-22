@@ -18,7 +18,7 @@ p=$(grep -c '^PASS or ' "$LOG"); b=$(grep -c '^BROKEN or ' "$LOG")
 echo "or: PASS $p BROKEN $b of $N"
 [ "$p" -eq "$N" ] && [ "$b" -eq 0 ] || bad=1
 p=$(grep -c '^PASS as ' "$LOG"); b=$(grep -c '^BROKEN as ' "$LOG")
-k=$(grep -c '^BROKEN as chmod 000 ' "$LOG")
+k=$(grep -c '^BROKEN as chmod 000 .*: m2 cannot read$' "$LOG")
 echo "as: PASS $p BROKEN $b of $N (chmod 000, the AFS rule: $k)"
 [ "$p" -eq $((N - 1)) ] && [ "$b" -eq 1 ] && [ "$k" -eq 1 ] || bad=1
 b=$(grep -c '^BROKEN plain ' "$LOG"); p=$(grep -c '^PASS plain ' "$LOG")

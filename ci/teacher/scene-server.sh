@@ -30,8 +30,7 @@ id out >/dev/null 2>&1 || useradd -u 2903 -g 100 -s /bin/sh -m out
 
 modstat zfs 2>/dev/null | grep -q '^zfs[[:space:]]' || modload zfs
 zpool version
-# Scan every disk's labels, the reads that panicked current's aio
-# when zpool used lio_listio.
+# Scan every disk's labels (zpool reads them with pread: NO_AIO).
 zpool import -d /dev 2>&1 | head -5 || :
 echo "zpool import scan: done"
 # In a pool there is already (rpool first): a pool on a file inside
@@ -42,7 +41,8 @@ if [ -z "$POOL" ]; then
 		dd if=/dev/zero of=/var/db/scene-pool.img.tmp bs=1m count=1024 2>/dev/null
 		mv /var/db/scene-pool.img.tmp /var/db/scene-pool.img
 	fi
-	zpool create -f -m none scene /var/db/scene-pool.img
+	zpool import -d /var/db scene 2>/dev/null ||
+	    zpool create -m none scene /var/db/scene-pool.img
 	POOL=scene
 fi
 P=$POOL/scene
@@ -51,7 +51,8 @@ zpool history $POOL | head -5
 zpool get -H all $POOL | grep feature@ | awk '{print $2, $3}' | tr '\n' ' '; echo
 # The installer should have made rpool with every feature enabled;
 # fail rather than paper over it.
-if zpool get -H -o value feature@acl_owner_rights $POOL | grep -q disabled; then
+f=$(zpool get -H -o value feature@acl_owner_rights $POOL)
+if [ "$f" != enabled ] && [ "$f" != active ]; then
 	echo "feature@acl_owner_rights is disabled on $POOL"
 	exit 1
 fi
@@ -86,10 +87,13 @@ done
 
 # The NFSv4 server: the modules for the running kernel and the daemon
 # that hands it the connections.
-# -noresvport: the test's client comes through a forwarded port.
+# -noresvport: the client comes through a forwarded port, so it is only
+# for this host: -network 127.0.0.1.  Root is not mapped, and nothing
+# set-id runs from these datasets.
+zfs set setuid=off $P
 for d in or as plain; do
 	grep -q "^/scene/$d " /etc/exports 2>/dev/null ||
-	    echo "/scene/$d -maproot=root -noresvport" >>/etc/exports
+	    echo "/scene/$d -noresvport -network 127.0.0.1 -mask 255.255.255.255" >>/etc/exports
 done
 /etc/rc.d/rpcbind onestart >/dev/null 2>&1 || :
 if [ -f /var/run/mountd.pid ]; then

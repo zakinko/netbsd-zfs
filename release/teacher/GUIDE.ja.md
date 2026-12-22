@@ -67,8 +67,8 @@ NetBSD では目で比べます。
 
 <!-- run: tgz -->
 ```sh
-cd /var/tmp/dl && sha256 netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
-cd /var/tmp/dl && grep tar.gz SHA256
+cd /root/dl && sha256 netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
+cd /root/dl && grep tar.gz SHA256
 ```
 
 ### 2.1 ISO
@@ -126,13 +126,14 @@ zpool get feature@acl_owner_rights rpool
 ### 2.2 NetBSD 11.0 に tar.gz を重ねる
 
 インストール済みの NetBSD 11.0/amd64 で、root で、ダウンロードしたファイルの
-あるディレクトリ (ここでは `/var/tmp/dl`) で
+あるディレクトリ (ここでは `/root/dl`。root だけが書ける所にして、展開してから
+インストールするまでの間に他の人がファイルを変えられないようにします) で
 
 <!-- run: tgz -->
 ```sh
 uname -r
-cd /var/tmp/dl && tar -xzf netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
-sh /var/tmp/dl/netbsd-zfs-acl-11.99.10-for-11.0-amd64/install.sh
+cd /root/dl && tar -xzf netbsd-zfs-acl-11.99.10-for-11.0-amd64.tar.gz
+sh /root/dl/netbsd-zfs-acl-11.99.10-for-11.0-amd64/install.sh
 shutdown -r now
 uname -r
 ls -l /netbsd /netbsd.old
@@ -140,18 +141,21 @@ ls -l /netbsd /netbsd.old
 
 install.sh は /netbsd、/stand/amd64/11.99.10/modules の下の module、base の同名の
 ものに代わる OpenZFS のコマンドとライブラリ、`owner_rights@` を知っている setfacl
-と getfacl、nfsv4d とその rc.d スクリプトを入れます。その前に、元の kernel を
-/netbsd.old に、置き換えるファイルを全部 /var/backups/netbsd-zfs-acl/replaced.tar
+と getfacl、nfsv4d とその rc.d スクリプトを入れます。その前に、置き換える
+ファイルを kernel も含めて全部 /var/backups/netbsd-zfs-acl/replaced.tar
 に取っておきます (もう一度実行すると replaced.2.tar などに増えます。二回目でも
 一回目の控えはそのまま残ります)。置き換えたファイルと足したファイルの一覧も同じ
 所に置きます。/ が ZFS にあるとき、root 以外のユーザーが展開したファイルのとき、
-/ の空きがファイルの大きさの二倍に満たないときは、実行を断ります。
+/ の空きがファイルの大きさの二倍に満たないときは、実行を断ります。元の kernel は
+/netbsd.old にも残すので、新しい kernel が立ち上がらないときは boot のプロンプトで
+`boot netbsd.old` として起動できます。install.sh が途中で止まると、古い kernel の
+まま ZFS のコマンドだけ新しくなっていることがあり、古い zfs module とは話が
+通じません。もう一度実行して終わらせてください。
 
 素の 11.0 に戻すには
 
 <!-- run: tgz -->
 ```sh
-cp -p /netbsd.old /netbsd
 for t in /var/backups/netbsd-zfs-acl/replaced*.tar; do tar -C / -xpf "$t"; done
 shutdown -r now
 uname -r
@@ -305,15 +309,19 @@ export とサービスです。nfsv4d がこのリリースの NFSv4 サーバ�
 ください。
 
 この export は AUTH_SYS を使います。クライアントが自分の uid を名乗り、サーバは
-それを信じます。自分が root になれる機械から port 2049 に届く人は、誰でも alice を
-名乗れます。下の export にネットワークの制限が無いのは、この手引きのクライアントが
-ssh のトンネルで 127.0.0.1 から来るからです。実際のネットワークでは、クライアントの
+それを信じます。port 2049 に送れる人は誰でも alice を名乗れます。この手引きの
+クライアントは ssh のトンネルで来るので、127.0.0.1 の特権でない port から届きます。
+そのため export は 127.0.0.1 だけを受け付け、`-noresvport` でトンネルを通します。
+これはサーバのローカルユーザー全員も、root 以外の誰としてでも通すことになります
+(root は対応付けません)。実際のネットワークでは `-noresvport` を外し、クライアントの
 サブネットを `-network` と `-mask` で付け、port 2049 はファイアウォールの内側に
-置いてください。
+置いてください。`setuid=off` は、NFS 越しに作られた set-id のファイルがサーバで
+動かないようにします。
 
 <!-- run: server -->
 ```sh
-printf '%s\n' '/tank/shared -maproot=root -noresvport' '/tank/afs -maproot=root -noresvport' > /etc/exports
+zfs set setuid=off tank
+printf '%s\n' '/tank/shared -noresvport -network 127.0.0.1 -mask 255.255.255.255' '/tank/afs -noresvport -network 127.0.0.1 -mask 255.255.255.255' >> /etc/exports
 cat /etc/exports
 printf '%s\n' rpcbind=YES mountd=YES nfsv4d=YES >> /etc/rc.conf
 /etc/rc.d/rpcbind start
@@ -323,7 +331,9 @@ modstat nfsv4
 netstat -an -f inet | grep '\.2049 '
 ```
 
-/etc/rc.conf にこの行があれば、三つとも起動時に立ち上がります。
+/etc/rc.conf にこの行があれば、三つとも起動時に立ち上がります。tar.gz のシステム
+では `zfs=YES` も足してください。無いと起動時に pool が import・mount されません
+(ISO のインストーラは設定します)。
 
 ### 3.6 Linux のクライアント
 
@@ -433,7 +443,8 @@ getfacl -q /tank/shared/.zfs/snapshot/monday/proj/report.txt
 dataset `scene` を作り、OWNER_RIGHTS@ の場所、aclscope=directory の場所、比べる
 ための何もしない場所の三つを用意します。ユーザー m1、m2、out (uid 2901-2903) と
 グループ scnproj (gid 3900) を足し、/etc/exports に /scene/* の行が無ければ足し、
-メンバーがファイルからグループを締め出す八通りのやり方を試します。
+mountd と nfsv4d を起動します。pool が一つも無いときは、1 GB のファイル
+/var/db/scene-pool.img に `scene` という pool を作ります。そのうえで、メンバーがファイルからグループを締め出す八通りのやり方を試します。
 
 <!-- run: server -->
 ```sh
@@ -533,6 +544,9 @@ ISO と tar.gz は `netbsd-zfs/dist` にできます。ここで使った機械�
   ISO の libc には直し (patch 09) が入っています。
 - OpenZFS のコマンドは aio を使わないように作っています (NO_AIO=1)。kernel には
   device への aio の直し (patch 10) が入っているので、これは二重の備えです。
+- .zfs/snapshot の下に既に mount されているスナップショットは、mount した時の
+  dataset の aclscope のままです。aclscope を変えたら、dataset を unmount して
+  mount し直してください。スナップショットも一緒に unmount されます。
 - ここでの NFSv4 は AUTH_SYS と番号の id だけです。
 - boot loader は ZFS を読みません。kernel と zfs module は FFS の boot
   パーティションから読みます。

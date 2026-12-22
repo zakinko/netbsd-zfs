@@ -13,6 +13,10 @@
 PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH
 D=$1; N=$2; B=/var/backups/netbsd-zfs-acl
 r=0
+[ -s $B/replaced.list ] && [ -f $B/replaced.tar ] &&
+    tar -tf $B/replaced.tar | grep -qx './sbin/zpool' &&
+    tar -tf $B/replaced.tar | grep -qx './netbsd' ||
+    { echo "the first run made no usable backup"; exit 1; }
 old=$(tar -xOf $B/replaced.tar ./sbin/zpool | cksum)
 [ "$old" != "$(cksum </sbin/zpool)" ] || { echo "the backup holds the new zpool"; r=1; }
 sh "$D/$N/install.sh" >/dev/null || { echo "second install failed"; r=1; }

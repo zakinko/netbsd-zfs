@@ -66,8 +66,8 @@ jobs:
       - name: The guide's blocks
         run: |
           mkdir -p out
-          ssh netbsd mkdir -p /var/tmp/dl
-          scp -q dist/*.tar.gz dist/SHA256 netbsd:/var/tmp/dl/
+          ssh netbsd mkdir -p /root/dl
+          scp -q dist/*.tar.gz dist/SHA256 netbsd:/root/dl/
           python3 ci/teacher/guide/run.py release/teacher/GUIDE.md out/guide-tgz.json tgz
       - uses: actions/upload-artifact@v4
         if: always()
