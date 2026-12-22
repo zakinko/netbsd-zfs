@@ -26,8 +26,10 @@ build)
 	(cd /root/t && cc -O2 -Wall -Wextra -o rawnfs rawnfs.c && echo "rawnfs built")
 	for d in rpc.statd rpc.lockd rpcbind; do
 		l=/root/log-$2-$d.txt
-		(cd $T/usr.sbin/$d && make WARNS=6 2>&1) >$l; echo "$d WARNS=6 rc=$? warnings $(grep -c 'warning:' $l)"
+		(cd $T/usr.sbin/$d && make clean >/dev/null 2>&1; make WARNS=6 NO_WERROR=yes 2>&1) >$l; echo "$d WARNS=6 NO_WERROR rc=$? warnings $(grep -c 'warning:' $l)"
 		grep 'warning:' $l | sed 's/^/  /'
+		l=/root/log-$2-$d-tree.txt
+		(cd $T/usr.sbin/$d && make clean >/dev/null 2>&1; make 2>&1) >$l; echo "$d as the tree sets it (-Werror) rc=$? warnings $(grep -c 'warning:' $l)"
 		grep -q 'warning:' $l || [ -x $T/usr.sbin/$d/$d ] || [ -x "$(cd $T/usr.sbin/$d && make -V .OBJDIR)/$d" ] || tail -15 $l | sed 's/^/  log: /'
 		o=$T/usr.sbin/$d/$d; [ -f $o ] || o=$(cd $T/usr.sbin/$d && make -V .OBJDIR)/$d; echo $o >/root/obj.$d
 		[ -f /usr/sbin/$d.rel ] || cp -p /usr/sbin/$d /usr/sbin/$d.rel
