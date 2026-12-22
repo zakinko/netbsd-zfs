@@ -91,7 +91,8 @@ fsck)
 	pkill -x rpc.lockd; pkill -x rpc.statd; pkill -x nfsd; pkill -x mountd; sleep 2
 	ls -lia /export | sed 's/^/  /'
 	d=$(cat /root/expdev); umount /export 2>/dev/null; mount | grep ' /export ' && exit 1
-	vnconfig -l | grep "^$d"; fsck_ffs -n /dev/r${d}c 2>&1 | sed 's/^/  /'
+	vnconfig -l | grep -q "^$d: covering" || vnconfig $d /root/exp-$(cat /root/phase).img
+	vnconfig -l | grep "^$d:"; fsck_ffs -n /dev/r${d}c 2>&1 | sed 's/^/  /'
 	;;
 panic)
 	guard
