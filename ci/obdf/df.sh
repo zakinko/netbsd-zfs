@@ -35,8 +35,9 @@ build)
 		[ -f /usr/sbin/$d.rel ] || cp -p /usr/sbin/$d /usr/sbin/$d.rel
 		install -m 555 $o /usr/sbin/$d; echo /usr/sbin/$d >/root/inst.$d
 	done
-	# mountd too: the release's does not match the master kernel's tmpfs export arguments
-	(cd $T/sbin/mountd && make clean >/dev/null 2>&1; make 2>&1) >/root/log-$2-mountd.txt; echo "mountd rc=$? warnings $(grep -c 'warning:' /root/log-$2-mountd.txt)"
+	# mountd too, against the tree's sys headers: struct ucred in export_args grew
+	# after 6.4.2, and tmpfs_mountctl() refuses the old size with EINVAL
+	(cd $T/sbin/mountd && make clean >/dev/null 2>&1; make CFLAGS="-O2 -pipe -I$T/sys" 2>&1) >/root/log-$2-mountd.txt; echo "mountd rc=$? warnings $(grep -c 'warning:' /root/log-$2-mountd.txt)"
 	o=$T/sbin/mountd/mountd; [ -f $o ] || o=$(cd $T/sbin/mountd && make -V .OBJDIR)/mountd; echo $o >/root/obj.mountd
 	[ -f /sbin/mountd.rel ] || cp -p /sbin/mountd /sbin/mountd.rel; install -m 555 $o /sbin/mountd; echo /sbin/mountd >/root/inst.mountd
 	cd $T; a=$(date +%s)
