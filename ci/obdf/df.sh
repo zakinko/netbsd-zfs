@@ -41,7 +41,7 @@ build)
 	grep -E 'warning:|error' /root/log-kernel-$2.txt | grep -v 'Werror' | head; tail -3 /root/log-kernel-$2.txt
 	[ $rc = 0 ] || exit 1
 	make installkernel KERNCONF=X86_64_GENERIC >/root/log-install-$2.txt 2>&1; echo "installkernel rc=$?"
-	strings /boot/kernel/kernel | grep -m1 '^DragonFly v' >/root/kver
+	strings /boot/kernel/kernel | grep -m1 '^DragonFly ' >/root/kver
 	echo "built: $(cat /root/kver)"
 	grep -q debugger_on_panic /etc/sysctl.conf || echo 'debug.debugger_on_panic=0' >>/etc/sysctl.conf
 	;;
@@ -97,9 +97,10 @@ stale)
 	echo "  entry $1 cookie $2"; rm /export/tmpfs/d/$1
 	rawnfs readdir3 /export/tmpfs d $2; echo "  still up"
 	;;
-after)
+after|aftersetup)
 	say "after: uptime, dumps, panic messages"
 	uptime; ls -l /var/crash 2>&1 | sed 's/^/  /'
 	dmesg | grep -iE -A8 'panic|assert' | head -30
+	[ $1 = aftersetup ] && sh $0 setup >/dev/null 2>&1
 	;;
 esac

@@ -46,7 +46,7 @@ jobs:
             timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh $t" 2>&1 | tee -a A-panic.out || true
             sleep 60
             for i in $(seq 1 60); do ssh -o ConnectTimeout=10 dragonflybsd 'uptime' && break; sleep 10; done
-            ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh after; sh $GITHUB_WORKSPACE/ci/obdf/df.sh setup >/dev/null 2>&1" 2>&1 | tee -a A-panic.out
+            ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh aftersetup" 2>&1 | tee -a A-panic.out
           done
       - name: build B (A plus 0009-0012)
         run: ssh dragonflybsd "sh $GITHUB_WORKSPACE/ci/obdf/df.sh build B" 2>&1 | tee B-build.out
