@@ -27,6 +27,10 @@ id out >/dev/null 2>&1 || useradd -u 2003 -g 100 -s /bin/sh -m out
 
 modstat zfs >/dev/null 2>&1 || modload zfs
 zpool version
+# Scan every disk's labels, the reads that panicked current's aio
+# when zpool used lio_listio.
+zpool import -d /dev 2>&1 | head -5 || :
+echo "zpool import scan: done"
 # With root on ZFS the areas go into rpool, mounted at /tank: a pool on
 # a file inside another pool is asking for trouble.  Otherwise a pool
 # tank on a file.
