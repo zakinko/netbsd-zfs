@@ -26,7 +26,8 @@ dd if=/dev/zero of=/var/tmp/regress/aio.img bs=1m count=4 2>/dev/null
 vnconfig vnd3 /var/tmp/regress/aio.img &&
     { ./aio-dev /dev/rvnd3d || r=1; vnconfig -u vnd3; } || r=1
 rm -f /var/tmp/regress/aio.img
-# regru may look up names in d but read nothing; f itself is 0644.
+# regru may look up names in d and stat the files (read_attributes,
+# for files only: fi) but read nothing; f itself is 0644.
 # The controls: root reads f through the snapshot, and regru can see f
 # is there (lookup), so a refusal is the read being refused.
 P=$(zfs list -H -o name /scene)/snapt
@@ -36,6 +37,7 @@ set -x
 if zfs create -o aclscope=directory -o aclinherit=passthrough $P &&
     mkdir /scene/snapt/d && chmod 0700 /scene/snapt/d &&
     setfacl -a 0 u:regru:x::allow /scene/snapt/d &&
+    setfacl -a 0 u:regru:a:fi:allow /scene/snapt/d &&
     echo secret >/scene/snapt/d/f && chmod 0644 /scene/snapt/d/f &&
     zfs snapshot $P@s && grep -q secret $S &&
     su regru -c "test -e /scene/snapt/d/f"; then
