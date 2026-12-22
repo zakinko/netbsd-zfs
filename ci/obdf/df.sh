@@ -9,13 +9,13 @@ guard() {
 	T=$(cat /root/tree)
 	[ "$(sysctl -n kern.version | head -1)" = "$(cat /root/kver)" ] ||
 	    { echo "REFUSING: not the built kernel: $(sysctl -n kern.version | head -1)"; exit 99; }
-	for d in rpc.lockd rpc.statd rpcbind; do
-		[ "$(md5 -q /usr/sbin/$d)" = "$(md5 -q $(cat /root/obj.$d))" ] || { echo "REFUSING: not the built $d"; exit 99; }
+	for d in rpc.lockd rpc.statd rpcbind mountd; do
+		[ "$(md5 -q $(cat /root/inst.$d))" = "$(md5 -q $(cat /root/obj.$d))" ] || { echo "REFUSING: not the built $d"; exit 99; }
 	done
 	echo "guard: $(sysctl -n kern.version | head -1) phase $(cat /root/phase)"
 }
 md() { for f in "$@"; do stat -f '  %Sp %p %N' $f 2>&1; done; }
-up() { echo "  $1: $(pgrep -x $1 | tr '\n' ' ')"; }
+up() { echo "  rpc.lockd answers NULL: $(rpcinfo -T udp 127.0.0.1 100021 4 2>&1 | head -1)"; }
 case $1 in
 build)
 	T=$H/dfsrc; echo $T >/root/tree; echo $2 >/root/phase
@@ -33,8 +33,12 @@ build)
 		grep -q 'warning:' $l || [ -x $T/usr.sbin/$d/$d ] || [ -x "$(cd $T/usr.sbin/$d && make -V .OBJDIR)/$d" ] || tail -15 $l | sed 's/^/  log: /'
 		o=$T/usr.sbin/$d/$d; [ -f $o ] || o=$(cd $T/usr.sbin/$d && make -V .OBJDIR)/$d; echo $o >/root/obj.$d
 		[ -f /usr/sbin/$d.rel ] || cp -p /usr/sbin/$d /usr/sbin/$d.rel
-		install -m 555 $o /usr/sbin/$d
+		install -m 555 $o /usr/sbin/$d; echo /usr/sbin/$d >/root/inst.$d
 	done
+	# mountd too: the release's does not match the master kernel's tmpfs export arguments
+	(cd $T/sbin/mountd && make clean >/dev/null 2>&1; make 2>&1) >/root/log-$2-mountd.txt; echo "mountd rc=$? warnings $(grep -c 'warning:' /root/log-$2-mountd.txt)"
+	o=$T/sbin/mountd/mountd; [ -f $o ] || o=$(cd $T/sbin/mountd && make -V .OBJDIR)/mountd; echo $o >/root/obj.mountd
+	[ -f /sbin/mountd.rel ] || cp -p /sbin/mountd /sbin/mountd.rel; install -m 555 $o /sbin/mountd; echo /sbin/mountd >/root/inst.mountd
 	cd $T; a=$(date +%s)
 	make -j4 nativekernel KERNCONF=X86_64_GENERIC $([ $2 = B ] && echo NO_KERNELCLEAN=yes) >/root/log-kernel-$2.txt 2>&1; rc=$?
 	echo "kernel $2 rc=$rc in $(( $(date +%s) - a ))s warnings $(grep -c 'warning:' /root/log-kernel-$2.txt)"
@@ -75,7 +79,7 @@ new)
 	say "/export/ufs: v2 CREATE of a FIFO (control)"
 	rawnfs create2 /export/ufs fifo 11a4 0; md /export/ufs/fifo
 	say "NLM4_TEST with a zero-length file handle"
-	up rpc.lockd; rawnfs nlmtest0 dfly; sleep 1; up rpc.lockd
+	up; rawnfs nlmtest0 dfly; sleep 1; up
 	say "kernel messages"; dmesg | tail -3
 	;;
 fifo)
