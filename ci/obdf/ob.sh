@@ -49,6 +49,11 @@ build)
 	;;
 new)
 	guard
+	# a fresh FFS for each phase, so that nothing of A is left for B
+	ph=$(cat /root/phase); n=$([ $ph = A ] && echo 0 || echo 1)
+	dd if=/dev/zero of=/root/exp-$ph.img bs=1m count=128 2>/dev/null
+	vnconfig vnd$n /root/exp-$ph.img && newfs -q /dev/rvnd${n}c >/dev/null && mount /dev/vnd${n}c /export
+	echo "vnd$n" >/root/expdev; mount | grep ' /export '
 	sh $O/og2-start.sh >/root/start.log 2>&1 || { cat /root/start.log; exit 1; }
 	sysctl ddb.panic=0 >/dev/null; sysctl ddb.panic
 	cd /export
@@ -58,6 +63,7 @@ new)
 	rawnfs mknod3 /export fu unset; rawnfs mknod3 /export f644 0644
 	rawnfs symlink3 /export su 10 unset; rawnfs symlink3 /export s755 10 0755
 	md cu cg c644 fu f644 su s755
+	say "what /export holds now (ls -lia)"; ls -lia /export | sed 's/^/  /'
 	say "v2 SYMLINK with the mode unset (0xffffffff, and the Sun 0xffff) and set"
 	rawnfs symlink2 /export v2a 10 ffffffff; rawnfs symlink2 /export v2b 10 ffff; rawnfs symlink2 /export v2c 10 1ed
 	md v2a v2b v2c
@@ -72,6 +78,12 @@ new)
 	sleep 1; echo "  rpc.lockd after: $(pgrep -x rpc.lockd | tr '\n' ' ')"
 	tail -3 /var/log/lockdbg.log | sed 's/^/  log: /'
 	say "kernel messages"; dmesg | tail -3
+	;;
+fsck)
+	say "fsck_ffs -n of the export after umount"
+	pkill -x rpc.lockd; pkill -x rpc.statd; pkill -x nfsd; pkill -x mountd; sleep 2
+	ls -lia /export | sed 's/^/  /'
+	d=$(cat /root/expdev); umount /export && fsck_ffs -n /dev/r${d}c 2>&1 | sed 's/^/  /'
 	;;
 panic)
 	guard
