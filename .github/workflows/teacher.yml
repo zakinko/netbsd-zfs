@@ -15,7 +15,7 @@ name: teacher
 on:
   push:
     branches: [teacher-media]
-    paths: ['ci/**', 'patches/**', '.github/workflows/teacher.yml']
+    paths: ['ci/**', '!ci/teacher/guide/**', '!ci/teacher/probe/**', 'patches/**', '.github/workflows/teacher.yml']
   workflow_dispatch:
 
 permissions:

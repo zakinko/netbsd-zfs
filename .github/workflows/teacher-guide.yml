@@ -3,16 +3,13 @@
 # section 5 from nothing (no cache).  The output goes into the guide.
 name: teacher-guide
 
+# ci/teacher/guide/DIST_RUN names the run of teacher.yml whose dist is
+# used; pushing a change to it starts this.  The source build runs too
+# when ci/teacher/guide/BUILD says yes.
 on:
-  workflow_dispatch:
-    inputs:
-      dist_run:
-        description: run of teacher.yml whose dist to use
-        required: true
-      build:
-        description: also run the source build of section 5
-        type: boolean
-        default: false
+  push:
+    branches: [teacher-media]
+    paths: ['ci/teacher/guide/DIST_RUN']
 
 concurrency:
   group: teacher-guide-${{ github.ref }}
@@ -26,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "${{ inputs.dist_run }}" -R "$GITHUB_REPOSITORY" -n dist -D dist
+        run: gh run download "$(cat ci/teacher/guide/DIST_RUN)" -R "$GITHUB_REPOSITORY" -n dist -D dist
       - run: |
           sudo apt-get update -q
           sudo apt-get install -y -q qemu-system-x86 qemu-utils python3-pexpect genisoimage libarchive-tools nfs-common nfs4-acl-tools
@@ -57,7 +54,7 @@ jobs:
       - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run download "${{ inputs.dist_run }}" -R "$GITHUB_REPOSITORY" -n dist -D dist
+        run: gh run download "$(cat ci/teacher/guide/DIST_RUN)" -R "$GITHUB_REPOSITORY" -n dist -D dist
       - uses: vmactions/netbsd-vm@v1
         with:
           release: '11.0'
@@ -78,8 +75,18 @@ jobs:
           name: guide-tgz
           path: out
 
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      build: ${{ steps.b.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: b
+        run: echo "build=$(cat ci/teacher/guide/BUILD)" >>"$GITHUB_OUTPUT"
+
   build-netbsd:
-    if: inputs.build
+    needs: plan
+    if: needs.plan.outputs.build == 'yes'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
