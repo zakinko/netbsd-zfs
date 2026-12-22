@@ -24,6 +24,12 @@ PKG_CONFIG_LIBDIR=/usr/lib/pkgconfig PKG_CONFIG_PATH= MAKE=gmake \
     ./configure --with-config=user --prefix=/usr --exec-prefix= \
     --sysconfdir=/etc --localstatedir=/var --disable-nls --disable-pyzfs \
     --with-mounthelperdir=/sbin
+# NO_AIO=1: read vdev labels with pread, not lio_listio (configure has
+# no switch for it, and does not take a cached answer).
+if [ "${NO_AIO:-}" = 1 ]; then
+	sed -i.bak 's|^#define HAVE_AIO_H 1$|/* #undef HAVE_AIO_H */|' zfs_config.h
+	if grep -q '^#define HAVE_AIO_H' zfs_config.h; then exit 1; fi
+fi
 gmake -j"$JOBS"
 rm -rf "$OUT/root"
 gmake install DESTDIR="$OUT/root"

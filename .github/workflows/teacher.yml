@@ -70,7 +70,13 @@ jobs:
           prepare: |
             /usr/sbin/pkg_add autoconf automake libtool-base gmake gettext-tools
           run: |
-            sh ci/build-openzfs-user.sh openzfs openzfs-user
+            # The kernel is current's, whose aio(4) service threads
+            # (GSoC 2025) run in proc0 and read into the caller's
+            # vmspace; spec_read() asserts against that, so lio_listio()
+            # on a disk panics a DIAGNOSTIC kernel.  zpool reads labels
+            # with it during create and import.  Take OpenZFS's own path
+            # without aio.
+            NO_AIO=1 sh ci/build-openzfs-user.sh openzfs openzfs-user
             sh ci/teacher/build-tools.sh nbs tools
 
       - name: Pack it
