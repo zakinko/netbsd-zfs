@@ -23,6 +23,9 @@ sh "$T/scene-nfs.sh" "$OUT/scene-nfs.txt"
 ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; dmesg | tail -30' >"$OUT/dmesg.txt" 2>&1
 scp -q "$T/vnd-race.sh" "$T/vnd-race.c" netbsd:/var/tmp/
 ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; sh /var/tmp/vnd-race.sh /var/tmp' 2>&1 | tee "$OUT/vnd-race.txt"
+# cp -p from ZFS to a file system without NFSv4 ACLs (tmpfs): libc has
+# to take ZFS's ACL from the mode as trivial, or cp fails.
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH; touch /tank/plain/cpf; cp -p /tank/plain/cpf /tmp/cpf; echo "cp -p rc=$?"' 2>&1 | tee "$OUT/cp-p.txt"
 r=0
 echo "=== kern/60104"; grep -q VND-RACE-OK "$OUT/vnd-race.txt" && echo "vnd: no panic" || { echo "vnd: FAILED"; r=1; }
 echo "=== local"; sh "$T/verdict.sh" "$OUT/scene-local.txt" 8 || r=1

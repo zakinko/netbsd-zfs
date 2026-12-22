@@ -1,0 +1,42 @@
+Accept as trivial the NFSv4 ACL ZFS makes from the mode (draft-06 6.3: READ_EXT_ATTRS with READ_DATA).
+--- a/lib/libc/posix1e/acl_strip.c	2026-12-22 12:51:39
++++ b/lib/libc/posix1e/acl_strip.c	2026-12-22 12:51:46
+@@ -157,6 +157,7 @@
+ {
+ 	acl_t tmpacl;
+ 	int differs;
++	size_t i;
+ 
+ 	if (aclp == NULL || trivialp == NULL) {
+ 		errno = EINVAL;
+@@ -208,6 +209,30 @@
+ 		differs = _acl_differs(aclp, tmpacl);
+ 		acl_free(tmpacl);
+ 
++		if (differs == 0) {
++			*trivialp = 1;
++			return (0);
++		}
++
++		/*
++		 * And with READ_EXT_ATTRS wherever there is READ_DATA, as
++		 * ZFS makes the ACL from the mode by
++		 * draft-ietf-nfsv4-acls-update-06 6.3.
++		 */
++		tmpacl = _nfs4_acl_strip_np(aclp, 0);
++		if (tmpacl == NULL)
++			return (-1);
++
++		for (i = 0; i < tmpacl->ats_acl.acl_cnt; i++) {
++			struct acl_entry *ae = &tmpacl->ats_acl.acl_entry[i];
++
++			if (ae->ae_perm & ACL_READ_DATA)
++				ae->ae_perm |= ACL_READ_EXT_ATTRS;
++		}
++
++		differs = _acl_differs(aclp, tmpacl);
++		acl_free(tmpacl);
++
+ 		if (differs)
+ 			*trivialp = 0;
+ 		else
