@@ -38,7 +38,7 @@ jobs:
           sleep 40
           for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
       - name: A, the new checks
-        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh new" 2>&1 | tee A-new.out
+        run: timeout 600 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh new" 2>&1 | tee A-new.out || true
       - name: A, the SYMLINK that is expected to panic
         run: |
           timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh panic" 2>&1 | tee A-panic.out || true
@@ -55,7 +55,7 @@ jobs:
           sleep 40
           for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
       - name: B, the new checks
-        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh new" 2>&1 | tee B-new.out
+        run: timeout 600 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh new" 2>&1 | tee B-new.out || true
       - name: B, the SYMLINK that panicked A
         run: |
           timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh panic" 2>&1 | tee B-panic.out || true

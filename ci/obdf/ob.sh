@@ -18,7 +18,7 @@ guard() {
 }
 md() { stat -f '%Sp %p %N' "$@" 2>&1 | sed 's/^/  /'; }
 hang() {	# run a command in the background, say whether it came back in 5s
-	( "$@" >/dev/null 2>&1 ) & p=$!; i=0
+	"$@" </dev/null >/dev/null 2>&1 & p=$!; i=0
 	while [ $i -lt 5 ] && kill -0 $p 2>/dev/null; do sleep 1; i=$((i + 1)); done
 	if kill -0 $p 2>/dev/null; then echo "  $*: still waiting after 5s (wchan $(ps -o wchan= -p $p))"
 	else echo "  $*: returned"; fi
