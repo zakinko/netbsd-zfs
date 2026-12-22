@@ -370,12 +370,14 @@ Here the server's port 2049 is forwarded to the client's 127.0.0.1;
 on a network, mount `SERVER:/tank/shared` and leave out `addr` and
 `clientaddr`.
 
-The same attempts from the client:
+The same attempts from the client.  The exports do not map root, so the
+client's root is nobody on the server and cannot enter the group's
+directories; look at ACLs as a member:
 
 <!-- run: client -->
 ```sh
 sudo -u alice sh -c 'echo from the client > /mnt/shared/proj/client.txt'
-nfs4_getfacl /mnt/shared/proj/client.txt
+sudo -u alice nfs4_getfacl /mnt/shared/proj/client.txt
 sudo -u alice chmod 600 /mnt/shared/proj/client.txt
 sudo -u alice nfs4_setfacl -s A::OWNER@:rwatTnNcCy /mnt/shared/proj/client.txt
 sudo -u bob cat /mnt/shared/proj/client.txt

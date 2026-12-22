@@ -358,12 +358,14 @@ mount -t nfs4
 ワーク越しなら `SERVER:/tank/shared` を mount し、`addr` と `clientaddr` は
 要りません。
 
-クライアントから同じことを試します。
+クライアントから同じことを試します。export は root を対応付けないので、クライアントの
+root はサーバでは nobody になり、グループのディレクトリには入れません。ACL は
+メンバーとして見ます。
 
 <!-- run: client -->
 ```sh
 sudo -u alice sh -c 'echo from the client > /mnt/shared/proj/client.txt'
-nfs4_getfacl /mnt/shared/proj/client.txt
+sudo -u alice nfs4_getfacl /mnt/shared/proj/client.txt
 sudo -u alice chmod 600 /mnt/shared/proj/client.txt
 sudo -u alice nfs4_setfacl -s A::OWNER@:rwatTnNcCy /mnt/shared/proj/client.txt
 sudo -u bob cat /mnt/shared/proj/client.txt
