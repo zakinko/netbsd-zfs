@@ -555,7 +555,7 @@ cd netbsd-zfs/dist && sha256sum *
 ```
 
 The ISO and the tar.gz are then in `netbsd-zfs/dist`.  On the machines
-used here, the NetBSD part (a VM with 4 CPUs and 8 GB) took about 6 minutes and the Linux part (4 CPUs, 16 GB) about 1 hour 45 minutes,
+used here, the NetBSD part (a VM with 4 CPUs and 8 GB) took about 6 minutes and the Linux part (4 CPUs, 16 GB) about 1 hour 20 minutes,
 most of it in the first build.sh.
 
 ## 6. Known limits

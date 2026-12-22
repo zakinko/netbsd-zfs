@@ -539,7 +539,7 @@ cd netbsd-zfs/dist && sha256sum *
 ```
 
 ISO と tar.gz は `netbsd-zfs/dist` にできます。ここで使った機械では、NetBSD 側 (4 CPU、8 GB の VM) が
-約 6 分、Linux 側 (4 CPU、16 GB) が約 1 時間 45 分かかりました。ほとんどは最初の build.sh です。
+約 6 分、Linux 側 (4 CPU、16 GB) が約 1 時間 20 分かかりました。ほとんどは最初の build.sh です。
 
 ## 6. 既知の制限
 
