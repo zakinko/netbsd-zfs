@@ -68,6 +68,15 @@ setup)
 	rpcinfo -p 127.0.0.1 | grep -E 'nfs|mount|status|nlock' | sort -u -k5 | head
 	mount | grep /export; showmount -e 127.0.0.1
 	grep -E 'mountd|tmpfs' /var/log/messages | tail -5
+	kldstat | grep -i tmpfs; mount -p | grep export
+	if ! showmount -e 127.0.0.1 | grep -q tmpfs; then
+		# find the errno behind "can't export"
+		kill $(cat /var/run/mountd.pid) 2>/dev/null; sleep 1
+		ktrace -i -f /root/kt mountd -d </dev/null >/root/mountd-d.txt 2>&1 &
+		sleep 4; kill $! 2>/dev/null; sleep 1
+		kdump -f /root/kt | grep -A2 -E 'CALL  (mountctl|mount)\(' | head -30
+		tail -20 /root/mountd-d.txt; mountd
+	fi
 	;;
 new)
 	guard
