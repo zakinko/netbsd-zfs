@@ -9,7 +9,7 @@ concurrency:
 jobs:
   ob:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@v4
       - name: openbsd src 82b37419 with the six patches; 0007-0009 kept for phase B
@@ -60,8 +60,13 @@ jobs:
         run: timeout 300 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh fsck" 2>&1 | tee A-fsck.out || true
       - name: A, GUARDED CREATE of a name that exists (last, it wedges A)
         run: timeout 300 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh guarded" 2>&1 | tee A-guarded.out || true
+      - name: reset the guest the GUARDED leak wedged
+        run: |
+          sh ci/obdf/mon.sh "system_reset" || true
+          sleep 60
+          for i in $(seq 1 40); do timeout 20 ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
       - name: build B (A plus 0007-0009)
-        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh build B" 2>&1 | tee B-build.out
+        run: set -o pipefail; ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh build B" 2>&1 | tee B-build.out
       - name: boot B
         run: |
           ssh openbsd 'shutdown -r now' || true
@@ -83,7 +88,7 @@ jobs:
           for i in $(seq 1 40); do timeout 20 ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
           timeout 120 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a B-panic.out || true
       - name: B, the checks of 2026-12-18 again
-        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh old" 2>&1 | tee B-old.out
+        run: timeout 1200 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh old" 2>&1 | tee B-old.out || true
       - name: B, calls from the other host
         run: |
           sudo apt-get install -y -qq libtirpc-dev socat >/dev/null
