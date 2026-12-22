@@ -5,6 +5,8 @@
 #
 #   aio as an ordinary user on a device must not panic and must read
 #   the right data;
+#   under aclscope=directory a file the directory keeps from a user must
+#   stay kept from them in a snapshot;
 #   connections reset before accept must not stop nfsv4d, and nfsv4d
 #   must come back after a restart.
 #
@@ -18,6 +20,25 @@ id regru >/dev/null 2>&1 || useradd -m -s /bin/sh regru
 cp aio-user ~regru/ && chown regru ~regru/aio-user
 sync
 su regru -c ~regru/aio-user || r=1
+# regru may look up names in d but read nothing; f itself is 0644.
+P=$(zfs list -H -o name /scene)/snapt
+zfs destroy -r $P 2>/dev/null
+zfs create -o aclscope=directory -o aclinherit=passthrough $P
+mkdir /scene/snapt/d; chmod 0700 /scene/snapt/d
+setfacl -a 0 u:regru:x::allow /scene/snapt/d
+echo secret >/scene/snapt/d/f; chmod 0644 /scene/snapt/d/f
+zfs snapshot $P@s
+if su regru -c "cat /scene/snapt/d/f" >/dev/null 2>&1; then
+	echo "live: regru READ the file"; r=1
+else
+	echo "live: regru kept out"
+fi
+if su regru -c "cat /scene/snapt/.zfs/snapshot/s/d/f" >/dev/null 2>&1; then
+	echo "snapshot: regru READ the file"; r=1
+else
+	echo "snapshot: regru kept out"
+fi
+zfs destroy -r $P
 pgrep -x nfsv4d >/dev/null || { echo "nfsv4d is not running"; exit 1; }
 ./rst 300; sleep 2
 if pgrep -x nfsv4d >/dev/null; then echo "nfsv4d alive after the resets"

@@ -1,0 +1,34 @@
+A snapshot registers no property callbacks, and its mount read xattr
+and acltype only.  Under aclscope=directory a snapshot was then judged
+by each file's own ACL, so a file its directory kept from a user could
+be read through .zfs/snapshot.  Read aclscope, aclinherit and aclmode
+too.
+
+--- a/module/os/bsd/zfs/zfs_vfsops.c	2026-12-22 15:29:58
++++ b/module/os/bsd/zfs/zfs_vfsops.c	2026-12-22 15:29:58
+@@ -1116,6 +1116,25 @@
+ 		    NULL)) != 0)
+ 			goto out;
+ 		acl_type_changed_cb(zfsvfs, pval);
++		/*
++		 * A snapshot registers no property callbacks, so the ACL
++		 * properties have to be read here.  Without aclscope a
++		 * snapshot of an aclscope=directory dataset was judged by
++		 * each file's own ACL, and a file its directory kept from a
++		 * user could be read through .zfs/snapshot.
++		 */
++		if ((error = dsl_prop_get_integer(osname,
++		    zfs_prop_to_name(ZFS_PROP_ACLSCOPE), &pval, NULL)) != 0)
++			goto out;
++		acl_scope_changed_cb(zfsvfs, pval);
++		if ((error = dsl_prop_get_integer(osname,
++		    zfs_prop_to_name(ZFS_PROP_ACLINHERIT), &pval, NULL)) != 0)
++			goto out;
++		acl_inherit_changed_cb(zfsvfs, pval);
++		if ((error = dsl_prop_get_integer(osname,
++		    zfs_prop_to_name(ZFS_PROP_ACLMODE), &pval, NULL)) != 0)
++			goto out;
++		acl_mode_changed_cb(zfsvfs, pval);
+ 		zfsvfs->z_issnap = B_TRUE;
+ 		zfsvfs->z_os->os_sync = ZFS_SYNC_DISABLED;
+ 
