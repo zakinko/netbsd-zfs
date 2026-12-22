@@ -29,7 +29,7 @@
 static uint8_t buf[65536], rbuf[65536];
 static size_t blen, rlen, rpos;
 static int sock;
-static uint32_t xid = 0x52415700;
+static uint32_t xid;	/* random: nfsd's request cache keys on xid */
 
 static void
 put32(uint32_t v)
@@ -275,7 +275,7 @@ nlmlock(const char *caller, uint32_t svid, int test)
 	put64(0);
 	put64(0);
 	if (!test) {
-		put32(0);		/* reclaim */
+		put32(1);		/* reclaim: not refused for the grace period */
 		put32(1);		/* state */
 	}
 	if (rpc(p) < 0) {
@@ -300,6 +300,7 @@ main(int argc, char **argv)
 
 	if (argc < 3)
 		errx(2, "usage");
+	xid = arc4random();
 	if ((sock = socket(AF_INET, SOCK_DGRAM, 0)) < 0)
 		err(2, "socket");
 	memset(&sin, 0, sizeof(sin));

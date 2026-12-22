@@ -52,7 +52,7 @@ new)
 	# a fresh FFS for each phase, so that nothing of A is left for B
 	ph=$(cat /root/phase); n=$([ $ph = A ] && echo 0 || echo 1)
 	dd if=/dev/zero of=/root/exp-$ph.img bs=1m count=128 2>/dev/null
-	vnconfig vnd$n /root/exp-$ph.img && newfs -q /dev/rvnd${n}c >/dev/null && mount /dev/vnd${n}c /export
+	mkdir -p /export; vnconfig vnd$n /root/exp-$ph.img && newfs -q /dev/rvnd${n}c >/dev/null && mount /dev/vnd${n}c /export
 	echo "vnd$n" >/root/expdev; mount | grep ' /export '
 	sh $O/og2-start.sh >/root/start.log 2>&1 || { cat /root/start.log; exit 1; }
 	sysctl ddb.panic=0 >/dev/null; sysctl ddb.panic
