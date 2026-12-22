@@ -1,6 +1,6 @@
-kern/aio: the service threads read and write a device through a kernel buffer, not the caller's vmspace (spec_read/spec_write assert against it).
+kern/aio: do a disk's request in the caller's context, and move other devices' data through a kernel buffer; the service threads are not in the caller's vmspace, which spec_read/spec_write assert and physio needs.
 --- a/sys/kern/sys_aio.c	2026-12-22 16:10:18
-+++ b/sys/kern/sys_aio.c	2026-12-22 17:36:51
++++ b/sys/kern/sys_aio.c	2026-12-23 01:27:12
 @@ -82,6 +82,7 @@
  
  #include <sys/atomic.h>
@@ -9,16 +9,16 @@ kern/aio: the service threads read and write a device through a kernel buffer, n
  #include <sys/condvar.h>
  #include <sys/file.h>
  #include <sys/filedesc.h>
-@@ -104,6 +105,8 @@
- #include <sys/systm.h>
+@@ -105,6 +106,8 @@
  #include <sys/types.h>
  #include <sys/vnode.h>
-+
-+#include <miscfs/specfs/specdev.h>
  
++#include <miscfs/specfs/specdev.h>
++
  #include <uvm/uvm_extern.h>
  
-@@ -988,6 +991,85 @@
+ MODULE(MODULE_CLASS_MISC, aio, NULL);
+@@ -988,6 +991,91 @@
  	auio->uio_vmspace = job->p->p_vmspace;
  
  	return 0;
@@ -27,11 +27,15 @@ kern/aio: the service threads read and write a device through a kernel buffer, n
 +/*
 + * The service threads are kernel threads, so the caller's buffer is in
 + * another process's vmspace.  spec_read() and spec_write() refuse a uio
-+ * like that (a device's strategy routine works in curproc's), so for a
-+ * device move the data through a kernel buffer, a MAXPHYS at a time.
-+ * Only a disk is read or written in several pieces; any other device
-+ * gets one call of at most MAXPHYS, a short transfer, as a tty or a
-+ * tape would give, rather than records split in two.
++ * like that, and physio() can map only curproc's memory.
++ *
++ * A disk's request is therefore done at once, in the caller's context
++ * (see aio_enqueue_job()); POSIX allows an operation to complete before
++ * aio_read() or aio_write() returns, and a disk request does not wait on
++ * anything but the disk.  Any other device may wait without bound (a tty,
++ * a tape), so it stays with the service threads, and its data goes
++ * through a kernel buffer: one call of at most MAXPHYS, a short transfer,
++ * as read(2) on such a device may give.
 + */
 +static bool
 +io_is_device(struct file *fp)
@@ -44,73 +48,75 @@ kern/aio: the service threads read and write a device through a kernel buffer, n
 +	return vp->v_type == VCHR || vp->v_type == VBLK;
 +}
 +
++static bool
++io_is_disk(struct file *fp)
++{
++	struct vnode *vp;
++
++	if (!io_is_device(fp))
++		return false;
++	vp = fp->f_vnode;
++	return vp->v_type == VBLK || cdev_type(vp->v_rdev) == D_DISK;
++}
++
 +static int
 +io_bounce(struct aio_job *job, struct file *fp, struct uio *auio)
 +{
 +	struct aiocb *aiocbp = &job->aiocbp;
 +	struct vmspace *vm = job->p->p_vmspace;
-+	char *ubuf = (char *)aiocbp->aio_buf;
-+	size_t len, n, done = 0;
++	void *ubuf = (void *)aiocbp->aio_buf;
 +	struct iovec kiov;
 +	struct uio kuio;
++	size_t len;
 +	void *kbuf;
-+	int error = 0;
-+	bool disk;
++	int error;
 +
-+	disk = fp->f_vnode->v_type == VBLK ||
-+	    cdev_type(fp->f_vnode->v_rdev) == D_DISK;
-+	if (auio->uio_resid == 0)
-+		return 0;
 +	len = MIN(auio->uio_resid, MAXPHYS);
++	if (len == 0)
++		return 0;
 +	kbuf = kmem_alloc(len, KM_SLEEP);
-+	while (done < aiocbp->aio_nbytes) {
-+		n = MIN(aiocbp->aio_nbytes - done, len);
-+		if (auio->uio_rw == UIO_WRITE) {
-+			error = copyin_vmspace(vm, ubuf + done, kbuf, n);
-+			if (error)
-+				break;
-+		}
-+		kiov.iov_base = kbuf;
-+		kiov.iov_len = n;
-+		kuio.uio_iov = &kiov;
-+		kuio.uio_iovcnt = 1;
-+		kuio.uio_resid = n;
-+		kuio.uio_offset = aiocbp->aio_offset;
-+		kuio.uio_rw = auio->uio_rw;
-+		UIO_SETUP_SYSSPACE(&kuio);
-+		if (auio->uio_rw == UIO_READ)
-+			error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
-+			    &kuio, fp->f_cred, FOF_UPDATE_OFFSET);
-+		else
-+			error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
-+			    &kuio, fp->f_cred, FOF_UPDATE_OFFSET);
-+		n -= kuio.uio_resid;
-+		if (auio->uio_rw == UIO_READ && n > 0) {
-+			int cerror = copyout_vmspace(vm, kbuf, ubuf + done, n);
-+			if (error == 0)
-+				error = cerror;
-+		}
-+		done += n;
-+		if (error || kuio.uio_resid != 0 || !disk)
-+			break;
++	if (auio->uio_rw == UIO_WRITE &&
++	    (error = copyin_vmspace(vm, ubuf, kbuf, len)) != 0)
++		goto out;
++	kiov.iov_base = kbuf;
++	kiov.iov_len = len;
++	kuio.uio_iov = &kiov;
++	kuio.uio_iovcnt = 1;
++	kuio.uio_resid = len;
++	kuio.uio_offset = aiocbp->aio_offset;
++	kuio.uio_rw = auio->uio_rw;
++	UIO_SETUP_SYSSPACE(&kuio);
++	if (auio->uio_rw == UIO_READ)
++		error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
++		    &kuio, fp->f_cred, FOF_UPDATE_OFFSET);
++	else
++		error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
++		    &kuio, fp->f_cred, FOF_UPDATE_OFFSET);
++	len -= kuio.uio_resid;
++	if (auio->uio_rw == UIO_READ && len > 0) {
++		int cerror = copyout_vmspace(vm, kbuf, ubuf, len);
++
++		if (error == 0)
++			error = cerror;
 +	}
 +	/* As dofileread(): what moved before an interruption counts. */
-+	if (done > 0 && (error == EINTR || error == ERESTART ||
++	if (len > 0 && (error == EINTR || error == ERESTART ||
 +	    error == EWOULDBLOCK))
 +		error = 0;
-+	kmem_free(kbuf, len);
-+	auio->uio_resid = aiocbp->aio_nbytes - done;
++	auio->uio_resid = aiocbp->aio_nbytes - len;
++out:
++	kmem_free(kbuf, MIN(aiocbp->aio_nbytes, MAXPHYS));
 +	return error;
  }
  
  /*
-@@ -1014,8 +1096,11 @@
+@@ -1014,8 +1102,11 @@
  	}
  
  	auio.uio_rw = UIO_WRITE;
 -	error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
 -		&auio, fp->f_cred, FOF_UPDATE_OFFSET);
-+	if (io_is_device(fp))
++	if (io_is_device(fp) && curproc != job->p)
 +		error = io_bounce(job, fp, &auio);
 +	else
 +		error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
@@ -118,13 +124,13 @@ kern/aio: the service threads read and write a device through a kernel buffer, n
  
  	/* result */
  	job->aiocbp.aio_nbytes -= auio.uio_resid;
-@@ -1049,8 +1134,11 @@
+@@ -1049,8 +1140,11 @@
  	}
  
  	auio.uio_rw = UIO_READ;
 -	error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
 -		&auio, fp->f_cred, FOF_UPDATE_OFFSET);
-+	if (io_is_device(fp))
++	if (io_is_device(fp) && curproc != job->p)
 +		error = io_bounce(job, fp, &auio);
 +	else
 +		error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
@@ -132,3 +138,22 @@ kern/aio: the service threads read and write a device through a kernel buffer, n
  
  	job->aiocbp.aio_nbytes -= auio.uio_resid;
  	job->aiocbp._retval = (error == 0) ? job->aiocbp.aio_nbytes : -1;
+@@ -1698,6 +1792,18 @@
+ 
+ 	mutex_exit(&aio->aio_mtx);
+ 
++	/* A disk's request is done here; see io_is_device(). */
++	if ((op & (AIO_READ | AIO_WRITE)) != 0 && io_is_disk(fp)) {
++		mutex_enter(&aio->aio_mtx);
++		aio->jobs_count++;
++		if (lio) {
++			lio->refcnt++;
++		}
++		mutex_exit(&aio->aio_mtx);
++		aiost_process_singleton(a_job);
++		return 0;
++	}
++
+ 	error = aiosp_enqueue_job(&aio->aiosp, a_job);
+ 	if (error) {
+ 		error = SET_ERROR(EAGAIN);

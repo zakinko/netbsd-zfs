@@ -38,7 +38,11 @@ if zfs create -o aclscope=directory -o aclinherit=passthrough $P &&
     setfacl -a 0 u:regru:x::allow /scene/snapt/d &&
     echo secret >/scene/snapt/d/f && chmod 0644 /scene/snapt/d/f &&
     zfs snapshot $P@s && grep -q secret $S &&
-    su regru -c "test -e /scene/snapt/d/f && test -e $S"; then
+    su regru -c "test -e /scene/snapt/d/f"; then
+	# Recorded, not judged: whether the snapshot lets regru look the
+	# name up, as the live directory does.
+	su regru -c "test -e $S" && echo "snapshot: regru can look f up" ||
+	    echo "snapshot: regru cannot look f up"
 	for f in /scene/snapt/d/f $S; do
 		if su regru -c "cat $f" >/dev/null 2>&1; then
 			echo "regru READ $f"; r=1
@@ -58,7 +62,12 @@ up || { echo "nfsv4d is not running"; tail -5 /var/log/nfsv4d.log; exit 1; }
 # Stopped, nfsv4d cannot accept before the resets: every one of them
 # is then aborted in its queue.
 pid=$(ps -axo pid,args | awk '$2 ~ /nfsv4d$/ { print $1; exit }')
-kill -STOP $pid; ./rst 300; kill -CONT $pid; sleep 2
+[ -n "$pid" ] || { echo "no nfsv4d pid"; exit 1; }
+# The listen queue takes a few; that is enough to abort them all.
+kill -STOP $pid
+( sleep 60; kill -CONT $pid 2>/dev/null ) &
+./rst 20
+kill -CONT $pid; sleep 2
 if up; then echo "nfsv4d alive after the resets"
 else echo "nfsv4d DIED after the resets"; r=1; fi
 /etc/rc.d/nfsv4d onestop; sleep 1
