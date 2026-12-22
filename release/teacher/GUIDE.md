@@ -503,13 +503,13 @@ NetBSD with build.sh, the ZFS kernel module, the sets, the ISO and the
 tar.gz.  The scripts are in this repository (zakinko/netbsd-zfs, branch
 teacher-media).  The sources are
 
-- NetBSD: zakinko/NetBSD-src, commit @NBSRC_REV@ (branch
+- NetBSD: zakinko/NetBSD-src, commit c5d16eed399a36db3fd40760fae11f171ad755f9 (branch
   nfsv41-aclscope-v1), with the patches in ci/teacher/patches applied in
   name order: the root-on-ZFS installer (03-05), nfsv4 in the modules set
   list (06), the kern/60104 fixes for vnd and cgd (07, 08), libc taking
   ZFS's ACL from the mode as trivial (09), aio on devices through a kernel
   buffer (10), and nfsv4d surviving failed accepts (11).
-- ZFS: zakinko/zfs, commit @OPENZFS_REV@ (branch bsd-aclscope-v5), with
+- ZFS: zakinko/zfs, commit e832f511a02b016c7c1c097bc0e087eb751e169a (branch bsd-aclscope-v5), with
   ci/teacher/zfs-patches applied: a Makefile fix for the tests (01), and
   the ACL properties read when a snapshot is mounted (02).
 
@@ -553,7 +553,7 @@ cd netbsd-zfs/dist && sha256sum *
 ```
 
 The ISO and the tar.gz are then in `netbsd-zfs/dist`.  On the machines
-used here, the NetBSD part took @T_NETBSD@ and the Linux part @T_LINUX@,
+used here, the NetBSD part (a VM with 4 CPUs and 8 GB) took about 6 minutes and the Linux part (4 CPUs, 16 GB) about 1 hour 45 minutes,
 most of it in the first build.sh.
 
 ## 6. Known limits

@@ -488,13 +488,13 @@ rpcinfo -p | grep -E 'mountd|nfs'
 build、ZFS の kernel module、sets、ISO、tar.gz を作ります。スクリプトはこの
 リポジトリ (zakinko/netbsd-zfs、branch teacher-media) にあります。ソースは
 
-- NetBSD: zakinko/NetBSD-src の commit @NBSRC_REV@ (branch nfsv41-aclscope-v1)
+- NetBSD: zakinko/NetBSD-src の commit c5d16eed399a36db3fd40760fae11f171ad755f9 (branch nfsv41-aclscope-v1)
   に、ci/teacher/patches の当て物を名前の順に当てたもの。root on ZFS の
   インストーラ (03-05)、modules の set list に nfsv4 (06)、kern/60104 の vnd と
   cgd の直し (07、08)、libc が ZFS のモード由来の ACL を trivial と見る直し (09)、
   device への aio を kernel のバッファ経由にする直し (10)、nfsv4d が accept の
   失敗で止まらない直し (11)。
-- ZFS: zakinko/zfs の commit @OPENZFS_REV@ (branch bsd-aclscope-v5) に
+- ZFS: zakinko/zfs の commit e832f511a02b016c7c1c097bc0e087eb751e169a (branch bsd-aclscope-v5) に
   ci/teacher/zfs-patches を当てたもの。試験の Makefile の直し (01) と、
   スナップショットの mount で ACL の property を読む直し (02)。
 
@@ -536,8 +536,8 @@ cd netbsd-zfs && mkdir -p dist && cp nbsrc/rel/images/NetBSD-11.99.10-amd64.iso 
 cd netbsd-zfs/dist && sha256sum *
 ```
 
-ISO と tar.gz は `netbsd-zfs/dist` にできます。ここで使った機械では、NetBSD 側が
-@T_NETBSD@、Linux 側が @T_LINUX@ かかりました。ほとんどは最初の build.sh です。
+ISO と tar.gz は `netbsd-zfs/dist` にできます。ここで使った機械では、NetBSD 側 (4 CPU、8 GB の VM) が
+約 6 分、Linux 側 (4 CPU、16 GB) が約 1 時間 45 分かかりました。ほとんどは最初の build.sh です。
 
 ## 6. 既知の制限
 
