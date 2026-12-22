@@ -107,7 +107,7 @@ callhdr(uint32_t prog, uint32_t vers, uint32_t proc)
 	put32(vers);
 	put32(proc);
 	put32(1);		/* AUTH_UNIX */
-	put32(20);
+	put32(24);
 	put32(0);		/* stamp */
 	put32(4);
 	putfix("raw", 4);

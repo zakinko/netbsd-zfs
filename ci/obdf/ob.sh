@@ -33,7 +33,7 @@ build)
 	(cd /root/t && cc -O2 -Wall -Wextra -o rawnfs rawnfs.c && echo "rawnfs built")
 	for d in sbin/mountd usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/portmap; do
 		l=/root/log-$2-$(echo $d | tr / _).txt
-		(cd $T/$d && make obj >/dev/null 2>&1; make WARNINGS=Yes 2>&1) >$l; echo "$d rc=$? warnings $(grep -c 'warning:' $l)"
+		(cd $T/$d && make obj >/dev/null 2>&1; make clean >/dev/null 2>&1; make WARNINGS=Yes 2>&1) >$l; echo "$d rc=$? warnings $(grep -c 'warning:' $l)"
 		grep 'warning:' $l | sed 's/^/  /'
 	done
 	cd $T/sys/arch/amd64/conf && config GENERIC.MP >/dev/null && cd ../compile/GENERIC.MP && make obj >/dev/null 2>&1
