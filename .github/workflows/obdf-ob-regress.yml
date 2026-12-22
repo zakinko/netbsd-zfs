@@ -1,0 +1,60 @@
+name: openbsd-nfs-regress
+on:
+  push:
+    branches: [obdf-final-1222]
+    paths: [ci/obdf/run-ob-regress]
+concurrency:
+  group: obdf-ob-regress
+  cancel-in-progress: true
+jobs:
+  ob:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: openbsd src 82b37419 with the whole diff (0001-0009)
+        run: |
+          set -e
+          git clone -q --filter=blob:none --no-checkout https://github.com/openbsd/src.git ci/obdf/src
+          cd ci/obdf/src
+          git sparse-checkout set --cone sys include sbin/mountd usr.sbin/rpc.statd usr.sbin/rpc.lockd usr.sbin/portmap regress/sys/nfs
+          git checkout -q 82b37419f2812d0bdf129b07939dc47d6bd256e8
+          git log -1 --format='%H %ci'
+          git apply -v -p0 ../../obsd-nfs/openbsd-nfs-sec-2026-12-18.diff 2>&1 | grep -E '^(Applied|error|Hunk)'
+          for p in ../ob-patches/*.patch; do git apply -v -p1 $p 2>&1 | grep -E '^(Applied|error|Hunk)'; done
+          rm -rf .git
+      - name: tools for the monitor
+        run: sudo apt-get install -y -qq socat python3-pil >/dev/null
+      - name: build A in the guest
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "8.0"
+          mem: 6144
+          cpu: 4
+          usesh: true
+          sync: rsync
+          run: sh ci/obdf/ob.sh build A
+      - name: how qemu runs the guest
+        run: ps -eo args | grep '[q]emu-system' | tr ' ' '\n' | grep -E -A1 '^-(serial|monitor|display|vga|nographic|chardev)' || true
+      - name: boot A
+        run: |
+          ssh openbsd 'shutdown -r now' || true
+          sleep 40
+          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'sysctl -n kern.version | head -1' && break; sleep 10; done
+      - name: regress/sys/nfs on the kernel and mountd with the whole diff
+        run: |
+          set -o pipefail
+          timeout 1800 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=6 openbsd "sh $GITHUB_WORKSPACE/ci/obsd-nfs/guest.sh regress" 2>&1 | tee regress.out || {
+            echo "regress did not finish (rc=$?)" | tee -a regress.out
+            sh ci/obdf/mon.sh "screendump $PWD/regress.ppm" || true
+            python3 -c "from PIL import Image; Image.open('regress.ppm').save('regress.png')" || true
+            sh ci/obdf/mon.sh "system_reset" || true
+          }
+          timeout 20 ssh openbsd 'sysctl -n kern.version; sha256 -q /sbin/mountd' 2>&1 | tee -a regress.out || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: obdf-ob-regress
+          path: |
+            *.out
+            *.png
