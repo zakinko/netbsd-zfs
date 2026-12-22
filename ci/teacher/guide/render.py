@@ -25,7 +25,13 @@ while i < len(lines):
         while not lines[j].startswith("```"):
             j += 1
         rec = res.get(str(n))
-        if rec is None:
+        if m.group(1).startswith("build"):
+            # The build's output is long and says nothing to the reader;
+            # the commands stay as they are.
+            if rec is None:
+                missing.append(n)
+            out.extend(lines[i + 1:j + 1])
+        elif rec is None:
             missing.append(n)
             out.extend(lines[i + 1:j + 1])
         else:
