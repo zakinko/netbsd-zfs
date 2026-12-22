@@ -64,7 +64,7 @@ def run(where, line):
         return r.stdout + r.stderr, r.returncode
     if line.strip() == "shutdown -r now":
         old = boottime()
-        subprocess.run(["ssh", "netbsd", "sh", "-s"],
+        subprocess.run(["ssh", "-o", "LogLevel=ERROR", "netbsd", "sh", "-s"],
                        input=PATH + "(sleep 2; shutdown -r now) >/dev/null 2>&1 &\n",
                        capture_output=True, text=True)
         for _ in range(90):
@@ -73,7 +73,7 @@ def run(where, line):
             if new and new != old:
                 return "", 0
         return "did not come back\n", 1
-    r = subprocess.run(["ssh", "netbsd", "sh", "-s"], input=PATH + line + "\n",
+    r = subprocess.run(["ssh", "-o", "LogLevel=ERROR", "netbsd", "sh", "-s"], input=PATH + line + "\n",
                        capture_output=True, text=True,
                        timeout=None if where.startswith("build") else 900)
     return r.stdout + r.stderr, r.returncode

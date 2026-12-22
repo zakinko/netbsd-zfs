@@ -362,8 +362,8 @@ mount -t nfs4
 
 <!-- run: client -->
 ```sh
-nfs4_getfacl /mnt/shared/proj/report.txt
 sudo -u alice sh -c 'echo from the client > /mnt/shared/proj/client.txt'
+nfs4_getfacl /mnt/shared/proj/client.txt
 sudo -u alice chmod 600 /mnt/shared/proj/client.txt
 sudo -u alice nfs4_setfacl -s A::OWNER@:rwatTnNcCy /mnt/shared/proj/client.txt
 sudo -u bob cat /mnt/shared/proj/client.txt
@@ -385,11 +385,15 @@ useradd -u 2004 -g users -G proj -s /bin/sh -m dave
 su dave -c 'cat /tank/shared/proj/report.txt'
 ```
 
-誰かをグループから外すには、その人の補助グループを `proj` 抜きで設定し直します。
+誰かをグループから外すには、/etc/group のそのグループの行から名前を消します
+(NetBSD の `usermod -G` はグループを足すもので、置き換えはしません)。vigr を使うか、
+次のようにします。
 
 <!-- run: server -->
 ```sh
-usermod -G users dave
+grep '^proj:' /etc/group
+awk -F: -v OFS=: '$1 == "proj" { n = split($4, m, ","); $4 = ""; for (i = 1; i <= n; i++) if (m[i] != "dave") $4 = $4 ($4 == "" ? "" : ",") m[i] } 1' /etc/group > /etc/group.new && mv /etc/group.new /etc/group
+grep '^proj:' /etc/group
 id dave
 su dave -c 'cat /tank/shared/proj/report.txt'
 ```
@@ -515,6 +519,7 @@ cd netbsd-zfs && tar -cf user.tar openzfs-user/root openzfs-user/static tools
 
 <!-- run: build-linux -->
 ```sh
+sudo apt-get update -q
 sudo apt-get install -y -q build-essential zlib1g-dev libarchive-tools
 git clone -b teacher-media https://github.com/zakinko/netbsd-zfs.git
 cd netbsd-zfs && mkdir -p nbsrc && git init -q nbsrc/src && git -C nbsrc/src fetch -q --depth 1 https://github.com/zakinko/NetBSD-src.git "$(cat ci/teacher/NBSRC_REV)" && git -C nbsrc/src checkout -q FETCH_HEAD

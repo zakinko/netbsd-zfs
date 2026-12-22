@@ -33,6 +33,8 @@ go(int fd, char *buf, int write)
 		err(1, "aio");
 	while (aio_error(&cb) == EINPROGRESS)
 		aio_suspend(l, 1, NULL);
+	if (aio_error(&cb) != 0)
+		warnc(aio_error(&cb), "%s", write ? "aio_write" : "aio_read");
 	return aio_return(&cb);
 }
 

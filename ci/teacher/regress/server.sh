@@ -32,6 +32,7 @@ rm -f /var/tmp/regress/aio.img
 P=$(zfs list -H -o name /scene)/snapt
 zfs destroy -r $P 2>/dev/null
 S=/scene/snapt/.zfs/snapshot/s/d/f
+set -x
 if zfs create -o aclscope=directory -o aclinherit=passthrough $P &&
     mkdir /scene/snapt/d && chmod 0700 /scene/snapt/d &&
     setfacl -a 0 u:regru:x::allow /scene/snapt/d &&
@@ -48,16 +49,21 @@ if zfs create -o aclscope=directory -o aclinherit=passthrough $P &&
 else
 	echo "snapshot setup or its controls failed"; r=1
 fi
+set +x
 zfs destroy -r $P
-pgrep -x nfsv4d >/dev/null || { echo "nfsv4d is not running"; exit 1; }
+# rc.subr knows the daemon by its pid file and name; ask it.
+up() { /etc/rc.d/nfsv4d onestatus >/dev/null 2>&1; }
+ps -axo pid,comm,args | grep -i nfsv4 | grep -v grep
+up || { echo "nfsv4d is not running"; tail -5 /var/log/nfsv4d.log; exit 1; }
 # Stopped, nfsv4d cannot accept before the resets: every one of them
 # is then aborted in its queue.
-pkill -STOP -x nfsv4d; ./rst 300; pkill -CONT -x nfsv4d; sleep 2
-if pgrep -x nfsv4d >/dev/null; then echo "nfsv4d alive after the resets"
+pid=$(ps -axo pid,args | awk '$2 ~ /nfsv4d$/ { print $1; exit }')
+kill -STOP $pid; ./rst 300; kill -CONT $pid; sleep 2
+if up; then echo "nfsv4d alive after the resets"
 else echo "nfsv4d DIED after the resets"; r=1; fi
 /etc/rc.d/nfsv4d onestop; sleep 1
 /etc/rc.d/nfsv4d onestart; sleep 2
-if pgrep -x nfsv4d >/dev/null && netstat -an -f inet | grep -q '\.2049 .*LISTEN'
+if up && netstat -an -f inet | grep -q '\.2049 .*LISTEN'
 then echo "nfsv4d back after a restart"
 else echo "nfsv4d did NOT come back"; tail -5 /var/log/nfsv4d.log; r=1; fi
 userdel -r regru
