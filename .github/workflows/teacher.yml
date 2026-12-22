@@ -127,13 +127,13 @@ jobs:
           path: |
             nbsrc/tools
             nbsrc/obj
-          key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-${{ github.run_id }}
-          # The objects of a build with other patches serve too: every
-          # file a patch touches is newer than them.  A patch taken out
-          # would leave its objects behind, so drop the cache then.
+          key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV') }}-${{ hashFiles('ci/teacher/patches/*') }}-${{ github.run_id }}
+          # The objects of a build of the same source with other patches
+          # serve too: every file a patch touches is newer than them.
+          # Never those of another source revision.
           restore-keys: |
-            teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-
-            teacher-
+            teacher-${{ hashFiles('ci/teacher/NBSRC_REV') }}-${{ hashFiles('ci/teacher/patches/*') }}-
+            teacher-${{ hashFiles('ci/teacher/NBSRC_REV') }}-
 
       - uses: actions/download-artifact@v4
         with:
@@ -164,7 +164,7 @@ jobs:
           path: |
             nbsrc/tools
             nbsrc/obj
-          key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV', 'ci/teacher/patches/*') }}-${{ github.run_id }}
+          key: teacher-${{ hashFiles('ci/teacher/NBSRC_REV') }}-${{ hashFiles('ci/teacher/patches/*') }}-${{ github.run_id }}
 
       - name: Build zfs.kmod against the release's kernel
         run: |

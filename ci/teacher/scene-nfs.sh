@@ -16,10 +16,10 @@ sudo modprobe nfs || {
 }
 sudo modprobe nfsv4
 echo Y | sudo tee /sys/module/nfs/parameters/nfs4_disable_idmapping >/dev/null
-getent group proj >/dev/null || sudo groupadd -g 3000 proj
-id m1 >/dev/null 2>&1 || sudo useradd -u 2001 -g 100 -G proj -m m1
-id m2 >/dev/null 2>&1 || sudo useradd -u 2002 -g 100 -G proj -m m2
-id out >/dev/null 2>&1 || sudo useradd -u 2003 -g 100 -m out
+getent group scnproj >/dev/null || sudo groupadd -g 3900 scnproj
+id m1 >/dev/null 2>&1 || sudo useradd -u 2901 -g 100 -G scnproj -m m1
+id m2 >/dev/null 2>&1 || sudo useradd -u 2902 -g 100 -G scnproj -m m2
+id out >/dev/null 2>&1 || sudo useradd -u 2903 -g 100 -m out
 
 as() { timeout 60 sudo -u "$1" sh -c "$2" </dev/null >/dev/null 2>&1; }
 check() {	# mnt label action rc
@@ -49,15 +49,15 @@ for a in or as plain; do
 	m=/mnt/$a
 	sudo mkdir -p $m
 	sudo mount -t nfs -o vers=4.1,proto=tcp,port=2049,addr=127.0.0.1,clientaddr=127.0.0.1,sec=sys,hard,timeo=100,retrans=2 \
-	    127.0.0.1:/tank/$a $m || { echo "BROKEN $a mount"; continue; }
+	    127.0.0.1:/scene/$a $m || { echo "BROKEN $a mount"; continue; }
 	f=$m/area/f
 	act $m $a "true"
 	act $m $a "chmod 600 $f"
 	act $m $a "chmod 000 $f"
 	act $m $a "chmod 777 $f"
 	act $m $a "nfs4_setfacl -s A::OWNER@:rwatTnNcCy $f"
-	act $m $a "nfs4_setfacl -a A::2003:r $f"
-	act $m $a "nfs4_setfacl -a D:g:3000:rw $f"
+	act $m $a "nfs4_setfacl -a A::2903:r $f"
+	act $m $a "nfs4_setfacl -a D:g:3900:rw $f"
 	act $m $a "cp -p /etc/hostname $f"
 	sudo umount $m
 done

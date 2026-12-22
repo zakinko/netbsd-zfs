@@ -24,7 +24,7 @@ until ssh -o ConnectTimeout=5 netbsd "$P sysctl -n kern.boottime" \
 	[ $i -lt 60 ] || { echo "did not come back"; exit 1; }
 	sleep 5
 done
-ssh netbsd "$P uname -r; mount | grep ' on / '; zpool get -H feature@acl_owner_rights rpool; getfacl /tank/or/area | head -3" \
+ssh netbsd "$P uname -r; mount | grep ' on / '; zpool get -H feature@acl_owner_rights rpool; getfacl /scene/or/area | head -3" \
     2>&1 | tee "$OUT/reboot-after.txt"
 grep -q ' on / type zfs' "$OUT/reboot-after.txt" &&
     grep -qE 'acl_owner_rights[[:space:]]+(enabled|active)' "$OUT/reboot-after.txt" &&

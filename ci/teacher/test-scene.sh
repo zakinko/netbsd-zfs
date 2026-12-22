@@ -25,9 +25,14 @@ scp -q "$T/vnd-race.sh" "$T/vnd-race.c" netbsd:/var/tmp/
 ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin:/usr/pkg/sbin:/usr/pkg/bin; export PATH; sh /var/tmp/vnd-race.sh /var/tmp' 2>&1 | tee "$OUT/vnd-race.txt"
 # cp -p from ZFS to a file system without NFSv4 ACLs (tmpfs): libc has
 # to take ZFS's ACL from the mode as trivial, or cp fails.
-ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH; touch /tank/plain/cpf; cp -p /tank/plain/cpf /tmp/cpf; echo "cp -p rc=$?"' 2>&1 | tee "$OUT/cp-p.txt"
+ssh netbsd 'PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH; touch /scene/plain/cpf; cp -p /scene/plain/cpf /tmp/cpf; echo "cp -p rc=$?"' 2>&1 | tee "$OUT/cp-p.txt"
+ssh netbsd 'mkdir -p /var/tmp/regress'
+scp -q "$T/regress/server.sh" "$T/regress/rst.c" "$T/regress/aio-user.c" netbsd:/var/tmp/regress/
+ssh netbsd 'sh /var/tmp/regress/server.sh /var/tmp/regress' 2>&1 | tee "$OUT/regress-server.txt"
 r=0
+echo "=== review regressions"; grep -q REGRESS-SERVER-OK "$OUT/regress-server.txt" && echo "aio, nfsv4d: ok" || { echo "aio, nfsv4d: FAILED"; r=1; }
 echo "=== kern/60104"; grep -q VND-RACE-OK "$OUT/vnd-race.txt" && echo "vnd: no panic" || { echo "vnd: FAILED"; r=1; }
+echo "=== cp -p"; grep -q 'cp -p rc=0' "$OUT/cp-p.txt" && echo "cp -p: ok" || { echo "cp -p: FAILED"; r=1; }
 echo "=== local"; sh "$T/verdict.sh" "$OUT/scene-local.txt" 8 || r=1
 echo "=== NFSv4.1 from Linux"; sh "$T/verdict.sh" "$OUT/scene-nfs.txt" 8 || r=1
 exit $r

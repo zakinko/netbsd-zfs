@@ -21,7 +21,9 @@ p=$(grep -c '^PASS as ' "$LOG"); b=$(grep -c '^BROKEN as ' "$LOG")
 k=$(grep -c '^BROKEN as chmod 000 ' "$LOG")
 echo "as: PASS $p BROKEN $b of $N (chmod 000, the AFS rule: $k)"
 [ "$p" -eq $((N - 1)) ] && [ "$b" -eq 1 ] && [ "$k" -eq 1 ] || bad=1
-b=$(grep -c '^BROKEN plain ' "$LOG")
-echo "plain (control): BROKEN $b of $N"
+b=$(grep -c '^BROKEN plain ' "$LOG"); p=$(grep -c '^PASS plain ' "$LOG")
+echo "plain (control): BROKEN $b PASS $p of $N"
+# A failed mount breaks every action; the control has to pass some.
+[ "$p" -gt 0 ] && [ $((p + b)) -eq "$N" ] || bad=1
 [ "$b" -gt 0 ] || { echo "the control broke nothing: the test cannot see a broken area"; bad=1; }
 exit $bad

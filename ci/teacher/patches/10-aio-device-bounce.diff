@@ -1,0 +1,107 @@
+kern/aio: the service threads read and write a device through a kernel buffer, not the caller's vmspace (spec_read/spec_write assert against it).
+--- a/sys/kern/sys_aio.c	2026-12-22 15:21:26
++++ b/sys/kern/sys_aio.c	2026-12-22 15:21:27
+@@ -991,6 +991,75 @@
+ }
+ 
+ /*
++ * The service threads are kernel threads, so the caller's buffer is in
++ * another process's vmspace.  spec_read() and spec_write() refuse a uio
++ * like that (a device's strategy routine works in curproc's), so for a
++ * device move the data through a kernel buffer, a MAXPHYS at a time.
++ */
++static bool
++io_is_device(struct file *fp)
++{
++	struct vnode *vp;
++
++	if (fp->f_type != DTYPE_VNODE)
++		return false;
++	vp = fp->f_vnode;
++	return vp->v_type == VCHR || vp->v_type == VBLK;
++}
++
++static int
++io_bounce(struct aio_job *job, struct file *fp, struct uio *auio)
++{
++	struct aiocb *aiocbp = &job->aiocbp;
++	struct vmspace *vm = job->p->p_vmspace;
++	char *ubuf = (char *)aiocbp->aio_buf;
++	size_t len, n, done = 0;
++	struct iovec kiov;
++	struct uio kuio;
++	void *kbuf;
++	int error = 0;
++
++	if (auio->uio_resid == 0)
++		return 0;
++	len = MIN(auio->uio_resid, MAXPHYS);
++	kbuf = kmem_alloc(len, KM_SLEEP);
++	while (done < aiocbp->aio_nbytes) {
++		n = MIN(aiocbp->aio_nbytes - done, len);
++		if (auio->uio_rw == UIO_WRITE) {
++			error = copyin_vmspace(vm, ubuf + done, kbuf, n);
++			if (error)
++				break;
++		}
++		kiov.iov_base = kbuf;
++		kiov.iov_len = n;
++		kuio.uio_iov = &kiov;
++		kuio.uio_iovcnt = 1;
++		kuio.uio_resid = n;
++		kuio.uio_offset = aiocbp->aio_offset;
++		kuio.uio_rw = auio->uio_rw;
++		UIO_SETUP_SYSSPACE(&kuio);
++		if (auio->uio_rw == UIO_READ)
++			error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
++			    &kuio, fp->f_cred, FOF_UPDATE_OFFSET);
++		else
++			error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
++			    &kuio, fp->f_cred, FOF_UPDATE_OFFSET);
++		n -= kuio.uio_resid;
++		if (auio->uio_rw == UIO_READ && n > 0) {
++			int cerror = copyout_vmspace(vm, kbuf, ubuf + done, n);
++			if (error == 0)
++				error = cerror;
++		}
++		done += n;
++		if (error || kuio.uio_resid != 0)
++			break;
++	}
++	kmem_free(kbuf, len);
++	auio->uio_resid = aiocbp->aio_nbytes - done;
++	return error;
++}
++
++/*
+  * Perform synchronous write via file operations.
+  */
+ static int
+@@ -1014,8 +1083,11 @@
+ 	}
+ 
+ 	auio.uio_rw = UIO_WRITE;
+-	error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
+-		&auio, fp->f_cred, FOF_UPDATE_OFFSET);
++	if (io_is_device(fp))
++		error = io_bounce(job, fp, &auio);
++	else
++		error = (*fp->f_ops->fo_write)(fp, &aiocbp->aio_offset,
++		    &auio, fp->f_cred, FOF_UPDATE_OFFSET);
+ 
+ 	/* result */
+ 	job->aiocbp.aio_nbytes -= auio.uio_resid;
+@@ -1049,8 +1121,11 @@
+ 	}
+ 
+ 	auio.uio_rw = UIO_READ;
+-	error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
+-		&auio, fp->f_cred, FOF_UPDATE_OFFSET);
++	if (io_is_device(fp))
++		error = io_bounce(job, fp, &auio);
++	else
++		error = (*fp->f_ops->fo_read)(fp, &aiocbp->aio_offset,
++		    &auio, fp->f_cred, FOF_UPDATE_OFFSET);
+ 
+ 	job->aiocbp.aio_nbytes -= auio.uio_resid;
+ 	job->aiocbp._retval = (error == 0) ? job->aiocbp.aio_nbytes : -1;

@@ -25,4 +25,6 @@ done
 ssh netbsd "uname -a; ls -l /netbsd /netbsd.old; cat /var/tmp/$NAME/KERNEL_VERSION"
 [ "$(ssh netbsd 'uname -r')" = "$(ssh netbsd "cat /var/tmp/$NAME/KERNEL_VERSION")" ] ||
     { echo "the new kernel is not running"; exit 1; }
+scp -q "$(dirname "$0")/regress/install.sh" netbsd:/var/tmp/regress-install.sh
+ssh netbsd "sh /var/tmp/regress-install.sh /var/tmp $NAME" || exit 1
 echo OVERLAY-OK

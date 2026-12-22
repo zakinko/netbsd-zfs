@@ -76,7 +76,7 @@ index 9a453d2ddab5..37c32bca2b2d 100644
  			setroot_root(bootdv, bootpartition);
  			if (root_device == NULL) {
  				if (time_uptime < waitend) {
-@@ -289,6 +299,49 @@ setroot_nfs(device_t dv)
+@@ -289,6 +299,55 @@ setroot_nfs(device_t dv)
  		vfs_delref(vops);
  }
  
@@ -106,6 +106,12 @@ index 9a453d2ddab5..37c32bca2b2d 100644
 +		return false;
 +	memcpy(fsname, spec, len);
 +	fsname[len] = '\0';
++	/*
++	 * Only a file system whose mountroot finds the root without a
++	 * device: ffs_mountroot() and the like use root_device.
++	 */
++	if (strcmp(fsname, "zfs") != 0)
++		return false;
 +	if ((vops = vfs_getopsbyname(fsname)) == NULL)
 +		return false;
 +	if (vops->vfs_mountroot == NULL) {

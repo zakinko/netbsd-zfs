@@ -1,0 +1,58 @@
+nfsv4d: keep running when accept(2) fails for one connection, and when the module has its stable file already (a restart).
+--- a/ci/nfsv4/nfsv4d.c	2026-12-22 15:21:53
++++ b/ci/nfsv4/nfsv4d.c	2026-12-22 15:21:53
+@@ -14,6 +14,7 @@
+ #include <netinet/in.h>
+ 
+ #include <err.h>
++#include <errno.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
+@@ -24,11 +25,18 @@
+ 	struct sockaddr_in sin;
+ 	int ls, s, on = 1;
+ 
+-	/* The file of clients that can reclaim, before any client comes. */
++	/*
++	 * The file of clients that can reclaim, before any client comes.
++	 * The module takes it once; when nfsv4d is started again while the
++	 * module stays loaded it has it already (EBUSY).
++	 */
+ 	if (argc > 1 && strcmp(argv[1], "-") != 0 &&
+ 	    sysctlbyname("vfs.nfsv4.stable", NULL, NULL, argv[1],
+-	    strlen(argv[1]) + 1) == -1)
+-		err(1, "stable");
++	    strlen(argv[1]) + 1) == -1) {
++		if (errno != EBUSY)
++			err(1, "stable");
++		warnx("stable: the module has one already, keeping it");
++	}
+ 
+ 	if ((ls = socket(AF_INET, SOCK_STREAM, 0)) == -1)
+ 		err(1, "socket");
+@@ -43,8 +51,22 @@
+ 	if (listen(ls, 16) == -1)
+ 		err(1, "listen");
+ 	for (;;) {
+-		if ((s = accept(ls, NULL, NULL)) == -1)
+-			err(1, "accept");
++		if ((s = accept(ls, NULL, NULL)) == -1) {
++			switch (errno) {
++			case EINTR:
++			case ECONNABORTED:	/* reset before we took it */
++				continue;
++			case EMFILE:
++			case ENFILE:
++			case ENOBUFS:
++			case ENOMEM:
++				warn("accept");
++				sleep(1);
++				continue;
++			default:
++				err(1, "accept");
++			}
++		}
+ 		if (sysctlbyname("vfs.nfsv4.addsock", NULL, NULL, &s,
+ 		    sizeof(s)) == -1)
+ 			warn("addsock");

@@ -9,7 +9,18 @@
 #   build-tools.sh <sparse NFS tree> <output dir>
 
 set -eu
+TOP=$(cd "$(dirname "$0")/../.." && pwd)
 S=$(cd "$1" && pwd)
+# The patches of the release that touch what is built here: libc's
+# trivial-ACL test (setfacl links it) and nfsv4d.
+for d in "$TOP"/ci/teacher/patches/09-*.diff "$TOP"/ci/teacher/patches/11-*.diff; do
+	if git -C "$S" apply --check "$d" 2>/dev/null; then
+		git -C "$S" apply "$d"
+	elif ! git -C "$S" apply --check -R "$d" 2>/dev/null; then
+		echo "$(basename "$d") does not apply" >&2
+		exit 1
+	fi
+done
 mkdir -p "$2"; OUT=$(cd "$2" && pwd)
 W=$OUT/.inc
 mkdir -p "$W"

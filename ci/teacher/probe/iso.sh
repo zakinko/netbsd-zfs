@@ -2,7 +2,7 @@
 # On the ISO system, as root: nfsv4d and RST, restart, then aio as a user (panics last).
 PATH=/sbin:/usr/sbin:/bin:/usr/bin; export PATH
 cd /var/tmp
-cc -o rst rst.c && cc -o aio-user aio-user.c || exit 1
+cc -o rst rst.c && cc -o aio-user aio-user.c -lrt || exit 1
 printf '%s\n' '/tmp -maproot=root -noresvport' > /etc/exports
 /etc/rc.d/rpcbind onestart; /usr/sbin/mountd; /etc/rc.d/nfsv4d onestart; sleep 2
 echo "== nfsv4d before: $(pgrep -x nfsv4d)"
