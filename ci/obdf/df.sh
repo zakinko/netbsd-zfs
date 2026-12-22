@@ -41,7 +41,7 @@ build)
 	grep -E 'warning:|error' /root/log-kernel-$2.txt | grep -v 'Werror' | head; tail -3 /root/log-kernel-$2.txt
 	[ $rc = 0 ] || exit 1
 	make installkernel KERNCONF=X86_64_GENERIC >/root/log-install-$2.txt 2>&1; echo "installkernel rc=$?"
-	strings /boot/kernel/kernel | grep -m1 '^DragonFly ' >/root/kver
+	strings /boot/kernel/kernel | grep -m1 '^DragonFly .* #[0-9]' >/root/kver
 	echo "built: $(cat /root/kver)"
 	grep -q debugger_on_panic /etc/sysctl.conf || echo 'debug.debugger_on_panic=0' >>/etc/sysctl.conf
 	;;
