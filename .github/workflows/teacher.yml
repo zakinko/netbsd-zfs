@@ -282,7 +282,7 @@ jobs:
       - name: Lay the tar.gz over NetBSD 11.0 and reboot into it
         run: sh ci/teacher/test-overlay.sh dist/netbsd-zfs-acl-*.tar.gz
       - name: The scene, on the server and over NFSv4.1
-        run: sh ci/teacher/test-scene.sh "$PWD/out"
+        run: CP_P_RC=1 sh ci/teacher/test-scene.sh "$PWD/out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

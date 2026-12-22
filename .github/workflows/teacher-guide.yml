@@ -1,0 +1,127 @@
+# Run the command blocks of release/teacher/GUIDE.md as written, on the
+# ISO and the tar.gz of a teacher build, and the source build of its
+# section 5 from nothing (no cache).  The output goes into the guide.
+name: teacher-guide
+
+on:
+  workflow_dispatch:
+    inputs:
+      dist_run:
+        description: run of teacher.yml whose dist to use
+        required: true
+      build:
+        description: also run the source build of section 5
+        type: boolean
+        default: false
+
+concurrency:
+  group: teacher-guide-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.dist_run }}" -R "$GITHUB_REPOSITORY" -n dist -D dist
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q qemu-system-x86 qemu-utils python3-pexpect genisoimage libarchive-tools nfs-common nfs4-acl-tools
+          sudo chmod 666 /dev/kvm
+          sudo mkdir -p /var/tmp/dl /var/tmp/vm
+          sudo cp dist/*.iso dist/*.tar.gz dist/SHA256 /var/tmp/dl/
+          qemu-img create -f raw "$PWD/wd1.img" 4G
+      - name: Install from the ISO, with a second disk
+        run: EXTRA_DISK=$PWD/wd1.img BOOTCOM=$PWD/dist/test/boot-com.iso sh ci/teacher/test-iso.sh dist/NetBSD-*-amd64.iso
+      - name: The guide's blocks
+        run: |
+          mkdir -p out
+          scp -q ci/teacher/scene-server.sh ci/teacher/scene-local.sh netbsd:/var/tmp/
+          python3 ci/teacher/guide/run.py release/teacher/GUIDE.md out/guide-iso.json server client
+          sudo pkill -f 'file=netbsd.img,format=raw' || :
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-iso
+          path: |
+            out
+            nbsrc/iso-serial.log
+
+  tgz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "${{ inputs.dist_run }}" -R "$GITHUB_REPOSITORY" -n dist -D dist
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.0'
+          cpu: 2
+          mem: 4096
+          sync: rsync
+          copyback: false
+          run: uname -a
+      - name: The guide's blocks
+        run: |
+          mkdir -p out
+          ssh netbsd mkdir -p /var/tmp/dl
+          scp -q dist/*.tar.gz dist/SHA256 netbsd:/var/tmp/dl/
+          python3 ci/teacher/guide/run.py release/teacher/GUIDE.md out/guide-tgz.json tgz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-tgz
+          path: out
+
+  build-netbsd:
+    if: inputs.build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/netbsd-vm@v1
+        with:
+          release: '11.0'
+          cpu: 4
+          mem: 8192
+          sync: rsync
+          copyback: false
+          run: uname -a
+      - name: Section 5.1
+        run: |
+          mkdir -p out
+          python3 ci/teacher/guide/run.py release/teacher/GUIDE.md out/guide-build-netbsd.json build-netbsd
+          scp -q netbsd:netbsd-zfs/user.tar out/user.tar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-build-netbsd
+          path: out
+
+  build-linux:
+    needs: build-netbsd
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: guide-build-netbsd
+          path: nb
+      - name: Section 5.2
+        run: |
+          mkdir -p out g
+          mv nb/user.tar g/user.tar
+          GUIDE_HOME=$PWD/g python3 ci/teacher/guide/run.py release/teacher/GUIDE.md out/guide-build-linux.json build-linux
+          ls -l g/netbsd-zfs/dist
+          (cd g/netbsd-zfs/dist && sha256sum *) | tee out/sha256.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-build-linux
+          path: out

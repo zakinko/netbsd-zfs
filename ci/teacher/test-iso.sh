@@ -6,6 +6,8 @@
 # "ssh netbsd" reaching it.
 #
 #   test-iso.sh <ISO>
+#
+# EXTRA_DISK, if set, is a raw image attached as the second disk (wd1).
 
 set -eu
 TOP=$(cd "$(dirname "$0")/../.." && pwd)
@@ -46,6 +48,7 @@ ls -l "$WD"
 
 qemu-system-x86_64 -accel kvm -m 3072 -smp 2 \
     -drive file="$WD/wd0.img",format=raw,media=disk \
+    ${EXTRA_DISK:+-drive file="$EXTRA_DISK",format=raw,media=disk} \
     -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 \
     -device e1000,netdev=n0 -display none \
     -serial file:"$WORK/iso-serial.log" -pidfile "$WORK/qemu.pid" -daemonize
