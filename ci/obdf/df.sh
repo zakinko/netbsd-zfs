@@ -65,7 +65,9 @@ setup)
 	for s in rpcbind mountd nfsd; do /etc/rc.d/$s onestart >/dev/null 2>&1; done
 	pgrep -x mountd >/dev/null || mountd; pgrep -x nfsd >/dev/null || nfsd -tu -n 4
 	rpc.statd; sleep 1; rpc.lockd; sleep 2
-	rpcinfo -p 127.0.0.1 | grep -E 'nfs|mount|status|nlock' | head
+	rpcinfo -p 127.0.0.1 | grep -E 'nfs|mount|status|nlock' | sort -u -k5 | head
+	mount | grep /export; showmount -e 127.0.0.1
+	grep -E 'mountd|tmpfs' /var/log/messages | tail -5
 	;;
 new)
 	guard

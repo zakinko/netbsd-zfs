@@ -23,6 +23,8 @@ jobs:
           git apply -v -p0 ../../obsd-nfs/openbsd-nfs-sec-2026-12-18.diff 2>&1 | grep -E '^(Applied|error|Hunk)'
           for p in ../ob-patches/*.patch; do git apply --check -v $p 2>&1 | grep -E '^(Applied|error|Hunk)' || true; done
           rm -rf .git
+      - name: tools for the monitor
+        run: sudo apt-get install -y -qq socat python3-pil >/dev/null
       - name: build A in the guest
         uses: vmactions/openbsd-vm@v1
         with:
@@ -32,6 +34,8 @@ jobs:
           usesh: true
           sync: rsync
           run: sh ci/obdf/ob.sh build A
+      - name: how qemu runs the guest
+        run: ps -eo args | grep '[q]emu-system' | tr ' ' '\n' | grep -E -A1 '^-(serial|monitor|display|vga|nographic|chardev)' || true
       - name: boot A
         run: |
           ssh openbsd 'shutdown -r now' || true
@@ -42,9 +46,16 @@ jobs:
       - name: A, the SYMLINK that is expected to panic
         run: |
           timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh panic" 2>&1 | tee A-panic.out || true
+          sleep 20
+          if ! timeout 20 ssh -o ConnectTimeout=10 openbsd true; then
+            sh ci/obdf/mon.sh "screendump $PWD/A-panic.ppm" || true
+            python3 -c "from PIL import Image; Image.open('A-panic.ppm').save('A-panic.png')" || true
+            sh ci/obdf/mon.sh "system_reset" || true
+            echo "guest did not answer; screen saved, reset" | tee -a A-panic.out
+          fi
           sleep 60
-          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
-          ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a A-panic.out
+          for i in $(seq 1 40); do timeout 20 ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
+          timeout 120 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a A-panic.out || true
       - name: A, fsck of the export
         run: timeout 300 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh fsck" 2>&1 | tee A-fsck.out || true
       - name: A, GUARDED CREATE of a name that exists (last, it wedges A)
@@ -61,9 +72,16 @@ jobs:
       - name: B, the SYMLINK that panicked A
         run: |
           timeout 120 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh panic" 2>&1 | tee B-panic.out || true
-          sleep 5
-          for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
-          ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a B-panic.out
+          sleep 20
+          if ! timeout 20 ssh -o ConnectTimeout=10 openbsd true; then
+            sh ci/obdf/mon.sh "screendump $PWD/B-panic.ppm" || true
+            python3 -c "from PIL import Image; Image.open('B-panic.ppm').save('B-panic.png')" || true
+            sh ci/obdf/mon.sh "system_reset" || true
+            echo "guest did not answer; screen saved, reset" | tee -a B-panic.out
+          fi
+          sleep 60
+          for i in $(seq 1 40); do timeout 20 ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
+          timeout 120 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a B-panic.out || true
       - name: B, the checks of 2026-12-18 again
         run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh old" 2>&1 | tee B-old.out
       - name: B, calls from the other host
@@ -78,4 +96,6 @@ jobs:
         if: always()
         with:
           name: obdf-ob
-          path: '*.out'
+          path: |
+            *.out
+            *.png
