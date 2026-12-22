@@ -14,9 +14,10 @@ S=$(cd "$1" && pwd)
 # The patches of the release that touch what is built here: libc's
 # trivial-ACL test (setfacl links it) and nfsv4d.
 for d in "$TOP"/ci/teacher/patches/09-*.diff "$TOP"/ci/teacher/patches/11-*.diff; do
-	if git -C "$S" apply --check "$d" 2>/dev/null; then
-		git -C "$S" apply "$d"
-	elif ! git -C "$S" apply --check -R "$d" 2>/dev/null; then
+	# patch(1): git apply --check failed on this tree inside the VM.
+	if patch -f -s -C -p1 -d "$S" -i "$d" </dev/null >/dev/null 2>&1; then
+		patch -f -s -p1 -d "$S" -i "$d" </dev/null
+	elif ! patch -f -s -C -R -p1 -d "$S" -i "$d" </dev/null >/dev/null 2>&1; then
 		echo "$(basename "$d") does not apply" >&2
 		exit 1
 	fi
