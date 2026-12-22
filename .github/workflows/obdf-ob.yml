@@ -46,7 +46,9 @@ jobs:
           for i in $(seq 1 60); do ssh -o ConnectTimeout=10 openbsd 'uptime' && break; sleep 10; done
           ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh after" 2>&1 | tee -a A-panic.out
       - name: A, fsck of the export
-        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh fsck" 2>&1 | tee A-fsck.out || true
+        run: timeout 300 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh fsck" 2>&1 | tee A-fsck.out || true
+      - name: A, GUARDED CREATE of a name that exists (last, it wedges A)
+        run: timeout 300 ssh -o ServerAliveInterval=5 -o ServerAliveCountMax=3 openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh guarded" 2>&1 | tee A-guarded.out || true
       - name: build B (A plus 0007-0009)
         run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh build B" 2>&1 | tee B-build.out
       - name: boot B
@@ -68,8 +70,10 @@ jobs:
         run: |
           sudo apt-get install -y -qq libtirpc-dev socat >/dev/null
           sh ci/obsd-nfs/ext.sh 2>&1 | tee B-ext.out || true
+      - name: B, GUARDED CREATE of a name that exists
+        run: timeout 300 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh guarded" 2>&1 | tee B-guarded.out || true
       - name: B, fsck of the export
-        run: ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh fsck" 2>&1 | tee B-fsck.out || true
+        run: timeout 300 ssh openbsd "sh $GITHUB_WORKSPACE/ci/obdf/ob.sh fsck" 2>&1 | tee B-fsck.out || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:

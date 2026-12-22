@@ -67,10 +67,6 @@ new)
 	say "v2 SYMLINK with the mode unset (0xffffffff, and the Sun 0xffff) and set"
 	rawnfs symlink2 /export v2a 10 ffffffff; rawnfs symlink2 /export v2b 10 ffff; rawnfs symlink2 /export v2c 10 1ed
 	md v2a v2b v2c
-	say "v3 CREATE GUARDED of a name that exists"
-	echo x >/export/gx; rawnfs create3 /export gx guarded 0644
-	hang stat /export/gx
-	hang rawnfs create3 /export gx unchecked 0644
 	say "NLM4_TEST with a zero-length file handle while a lock is held"
 	: >/export/lockf; rawnfs nlmlock /export lockf obself 100
 	echo "  rpc.lockd before: $(pgrep -x rpc.lockd | tr '\n' ' ')"
@@ -78,6 +74,17 @@ new)
 	sleep 1; echo "  rpc.lockd after: $(pgrep -x rpc.lockd | tr '\n' ' ')"
 	tail -3 /var/log/lockdbg.log | sed 's/^/  log: /'
 	say "kernel messages"; dmesg | tail -3
+	;;
+guarded)
+	guard
+	# last of a phase: on A this leaves a vnode locked for good
+	d=$(cat /root/expdev); mount | grep -q ' /export ' || mount /dev/${d}c /export
+	sh $O/og2-start.sh >/root/start2.log 2>&1 || { cat /root/start2.log; exit 1; }
+	say "v3 CREATE GUARDED of a name that exists"
+	echo x >/export/gx; rawnfs create3 /export gx guarded 0644
+	hang stat /export/gx
+	hang rawnfs create3 /export gx unchecked 0644
+	hang rawnfs create3 /export other unchecked 0644
 	;;
 fsck)
 	say "fsck_ffs -n of the export after umount"
