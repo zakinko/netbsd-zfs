@@ -13,3 +13,4 @@ getfacl /
 mkdir d; getfacl d
 zfs get -H aclmode,aclinherit,acltype,aclscope rpool/ROOT 2>&1
 mount | grep ' /tmp '
+cc -o /var/tmp/probe-acl /var/tmp/probe-acl.c && /var/tmp/probe-acl /netbsd f444 f644 d

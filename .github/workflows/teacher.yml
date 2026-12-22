@@ -243,7 +243,7 @@ jobs:
         run: BOOTCOM=$PWD/dist/test/boot-com.iso sh ci/teacher/test-iso.sh dist/NetBSD-*-amd64.iso
       - name: Probe cp -p (temporary)
         run: |
-          scp -q ci/teacher/probe-cp.sh netbsd:/var/tmp/
+          scp -q ci/teacher/probe-cp.sh ci/teacher/probe-acl.c netbsd:/var/tmp/
           ssh netbsd sh /var/tmp/probe-cp.sh 2>&1 | tee probe.txt
       - name: The scene, on the server and over NFSv4.1
         run: sh ci/teacher/test-scene.sh "$PWD/out"
