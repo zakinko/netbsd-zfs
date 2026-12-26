@@ -77,12 +77,12 @@ run_fs() {
 
 run_fs "pkgsrc binary $(pkg_info -e openafs)"
 
-# --- zakinko/openafs vicep-mounts-ps3, built from source ----------------
+# --- zakinko/openafs vicep-mounts-ps4, built from source ----------------
 # master has no NetBSD 11 sysname; take pkgsrc's patches for it.
 pkg_add git autoconf automake libtool gmake bison flex perl
 ftp -o /var/pkgsrc.tar.gz https://cdn.netbsd.org/pub/pkgsrc/current/pkgsrc.tar.gz
 tar -xzf /var/pkgsrc.tar.gz -C /usr pkgsrc/filesystems/openafs
-git clone -q --depth 1 -b vicep-mounts-ps3 https://github.com/zakinko/openafs.git /var/oafs
+git clone -q --depth 1 -b vicep-mounts-ps4 https://github.com/zakinko/openafs.git /var/oafs
 cd /var/oafs
 git log -1 --format='%h %s'
 for p in /usr/pkgsrc/filesystems/openafs/patches/patch-src_c[fo]*; do
@@ -90,10 +90,8 @@ for p in /usr/pkgsrc/filesystems/openafs/patches/patch-src_c[fo]*; do
 done
 ./regen.sh -q >/dev/null
 ./configure --prefix=/usr/pkg --sysconfdir=/usr/pkg/etc --localstatedir=/var \
-    --disable-kernel-module --disable-gtx > /var/configure.log 2>&1 ||
+    --disable-kernel-module --enable-warnings --disable-gtx > /var/configure.log 2>&1 ||
     { tail -40 /var/configure.log; exit 1; }
-grep -n getmntinfo /var/configure.log
-grep GETMNTINFO src/config/afsconfig.h
 gmake -j4 -k > /var/build.log 2>&1 || true
 grep -E 'partition\.c:[0-9]+' /var/build.log || echo "no diagnostics from partition.c"
 nm -u src/viced/partition.o | grep getmntinfo
@@ -108,8 +106,8 @@ ldd $FS
 ls -l $FS
 strings $FS | grep -E "^/(usr|var)/.*openafs" | sort -u | head
 
-run_fs "zakinko/openafs vicep-mounts-ps3"
+run_fs "zakinko/openafs vicep-mounts-ps4"
 
 # A read-only mount is still skipped.
 umount /vicepb && mount -o ro /dev/vnd0d /vicepb
-run_fs "zakinko/openafs vicep-mounts-ps3, /vicepb mounted read-only"
+run_fs "zakinko/openafs vicep-mounts-ps4, /vicepb mounted read-only"
