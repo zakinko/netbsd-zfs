@@ -41,7 +41,7 @@ touch /vicepb/NeverAttach /vicepc/AlwaysAttach
 
 for t in "$@"; do
 	gzip -dc $here/$t.tar.gz | tar xf - || exit 1
-	(cd $t && ./configure $CONFARGS --disable-kernel-module --disable-gtx \
+	(cd $t && ${CONFIG_SHELL-sh} ./configure $CONFARGS --disable-kernel-module --disable-gtx \
 	    --enable-warnings --enable-namei-fileserver) > $t.conf 2>&1 || {
 		tail -15 $t.conf; echo "REAL $t | $os | configure failed"; fail=1; continue; }
 	eval `grep '^AFS_SYSNAME=' $t/config.log | head -1`; note "sysname $AFS_SYSNAME"
@@ -54,6 +54,7 @@ for t in "$@"; do
 		    note "param.h of FreeBSD $p"
 	fi
 	(cd $t && $MAKE -j$J -k vol) > $t.build 2>&1
+	[ -f $t/src/vol/volinfo ] || (cd $t && $MAKE -k vol) >> $t.build 2>&1
 	grep 'partition\.c[:"]' $t.build | egrep -i 'warning|error'
 	V=$W/$t/src/vol/volinfo
 	[ -f $V ] || {

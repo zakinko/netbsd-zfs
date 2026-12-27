@@ -16,4 +16,6 @@ while [ $n -gt 0 ]; do
 	*) set -- "$@" "$a" ;;
 	esac
 done
+# gcc 14 makes errors of pointer mismatches master has on Solaris.
+case `${GCC-gcc} -dumpversion` in 1[4-9]*) set -- "$@" -fpermissive ;; esac
 exec ${GCC-gcc} "$@"

@@ -1,10 +1,13 @@
 #!/bin/sh
 # In a container of some Linux distribution: packages, then guest.sh.
 cat /etc/os-release /etc/redhat-release 2>/dev/null | egrep 'PRETTY|release' | head -1
-P="gcc make perl bison flex tar gzip findutils gawk"
+P="gcc make perl bison flex tar gzip findutils gawk util-linux"
 if command -v apt-get >/dev/null; then
 	export DEBIAN_FRONTEND=noninteractive
-	apt-get -qq update >/dev/null 2>&1
+	if apt-get -qq update 2>&1 | grep -q '^[EW]:'; then
+		sed -i -e 's,http://[a-z.]*debian.org/debian,http://archive.debian.org/debian,' -e '/security\|updates/d' /etc/apt/sources.list /etc/apt/sources.list.d/* 2>/dev/null
+		apt-get -qq -o Acquire::Check-Valid-Until=false update 2>&1 | tail -3
+	fi
 	apt-get -qq install -y --force-yes gcc libc6-dev make perl bison flex >/dev/null 2>&1 ||
 	    apt-get -qq install -y gcc libc6-dev make perl bison flex 2>&1 | tail -5
 elif command -v apk >/dev/null; then
@@ -25,4 +28,8 @@ else
 		yum -qy install $P 2>&1 | tail -3
 	fi
 fi
+# What config.guess cannot tell in a container, or has no name for.
+case `uname -m`-`getconf LONG_BIT` in x86_64-32) CONFARGS=--build=i686-pc-linux-gnu ;; esac
+[ ! -f /etc/alpine-release ] || CONFARGS=--with-afs-sysname=amd64_linux26
+export CONFARGS
 CC=gcc REAL=1 sh /v/guest.sh

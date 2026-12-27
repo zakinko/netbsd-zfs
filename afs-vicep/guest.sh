@@ -14,6 +14,8 @@ NetBSD)
 	[ -z "$REAL" ] || PKG_PATH="https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/`uname -m`/`uname -r | sed 's/_.*//'`/All" \
 	    pkg_add gmake perl bison flex >/dev/null 2>&1 || echo "NOTE pkg_add failed"
 	PATH=$PATH:/usr/pkg/bin; export PATH
+	# sh before 11 does not take configure's substitutions.
+	CONFIG_SHELL=/bin/ksh; export CONFIG_SHELL
 	trees="base fix both" ;;
 SunOS)
 	PATH=/usr/xpg4/bin:/usr/pkg/gcc6/bin:/usr/pkg/bin:/usr/gcc/14/bin:/opt/gcc-14/bin:/usr/bin:/usr/sbin:/sbin:/usr/ccs/bin:/usr/sfw/bin:/opt/csw/bin:/opt/ooce/bin; export PATH
@@ -33,6 +35,11 @@ SunOS)
 		echo "gencat is in $g"; pkg install -q $g
 	fi
 	CC=gcc; export CC
+	if command -v as >/dev/null; then :; else
+		a=`gcc -print-prog-name=as`
+		[ -x "$a" ] || a=`ls /usr/gnu/bin/as /usr/bin/gas /opt/*/bin/gas 2>/dev/null | head -1`
+		echo "as is $a"; mkdir -p /var/asbin && ln -s $a /var/asbin/as && PATH=$PATH:/var/asbin
+	fi
 	SOLARISCC=$here/suncc; export SOLARISCC
 	# With a 64-bit gcc config.guess says x86_64, which has no sysname
 	# before Solaris 11.
