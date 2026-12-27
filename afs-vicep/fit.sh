@@ -5,7 +5,6 @@ cd "`dirname $0`" || exit 1
 CC=${CC-cc}
 os="`uname -s` `uname -r` `uname -m`"
 bad=0 ran=0
-echo 'int main(int c, char **v) { volatile char b[8]; b[c] = 1; return b[c] - 1; }' > one.c
 # NetBSD's AddressSanitizer does not start with ASLR on.
 [ `uname -s` != NetBSD ] || sysctl -w security.pax.aslr.enabled=0 >/dev/null 2>&1
 $CC --version 2>/dev/null | head -1
@@ -13,7 +12,8 @@ for m in "" -m32 -m64; do
 for o in "-O0" "-O2" "-O1 -fsanitize=address -fno-omit-frame-pointer" "-O2 -D_FORTIFY_SOURCE=2"; do
 	[ -z "$m" ] || [ "$o" = -O2 ] || continue
 	case $o in *sanitize*)
-		if $CC $m $o -o one one.c >/dev/null 2>&1 && (ulimit -t 30; ASAN_OPTIONS=detect_leaks=0 ./one) >/dev/null 2>&1; then :; else
+		if $CC $m $o -o one one.c >/dev/null 2>&1 && (ulimit -t 30; ASAN_OPTIONS=detect_leaks=0 ./one) >one.out 2>&1; then :; else
+			grep -A4 'ERROR: Addr' one.out
 			echo "FIT none | $os | $CC $m $o | not usable here"
 			continue
 		fi ;;
