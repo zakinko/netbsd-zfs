@@ -208,7 +208,7 @@ jobs:
       matrix:
         include:
           - {release: '0m39', arch: '', real: '1'}
-          - {release: '0m41.2', arch: '', real: '1'}
+          - {release: '0m41.1', arch: '', real: '1'}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -291,7 +291,7 @@ jobs:
         with: {name: trees, path: afs-vicep}
       - run: |
           docker run --rm --privileged tonistiigi/binfmt --install all >/dev/null
-          img=debian:12; [ ${{ matrix.arch }} != riscv64 ] || img=debian:13
+          img=debian:13; case ${{ matrix.arch }} in arm/v5) img=arm32v5/debian:12;; mips64le) img=mips64le/debian:12;; esac
           docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD/afs-vicep:/v" $img \
               sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y gcc libc6-dev >/dev/null 2>&1; CC=gcc sh /v/fit.sh'
   darwin:

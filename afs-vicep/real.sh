@@ -16,9 +16,20 @@ L=`awk 'BEGIN { for (i = 0; i < 245; i++) printf "0"; exit }' </dev/null`
 # How to give this system a file system at $1.
 case `uname -s` in
 SunOS)
+	if command -v zpool >/dev/null; then
 	mkfile 200m $W/zp.img && zpool create -m none vp $W/zp.img || exit 1
 	z=0
-	mnt() { z=`expr $z + 1`; zfs create -o mountpoint=$1 vp/d$z; } ;;
+	mnt() { z=`expr $z + 1`; zfs create -o mountpoint=$1 vp/d$z; }
+	else
+	# Before ZFS: UFS on lofi.
+	z=0
+	mnt() {
+		z=`expr $z + 1`
+		mkfile 8m $W/u$z && d=`lofiadm -a $W/u$z` && mkdir -p $1 &&
+		echo y | newfs `echo $d | sed 's,/lofi/,/rlofi/,'` >/dev/null 2>&1 &&
+		mount -F ufs $d $1
+	}
+	fi ;;
 *)
 	mnt() { mkdir -p $1 && mount -t tmpfs tmpfs $1; } ;;
 esac

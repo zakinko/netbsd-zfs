@@ -19,7 +19,7 @@ for o in "-O0" "-O2" "-O1 -fsanitize=address -fno-omit-frame-pointer" "-O2 -D_FO
 		rm -rf ${VP-/vicep}a
 		ASAN_OPTIONS=detect_leaks=0 ./$x > fit.$t/out 2>&1
 		s=$?
-		echo "FIT $t | $os | $CC $m $o | exit $s | `egrep 'lengths checked|ERROR: Addr|overflow|smashing' fit.$t/out | head -1 | cut -c1-80` | first: `grep '^len' fit.$t/out | head -1`"
+		echo "FIT $t | $os | $CC $m $o | exit $s | `egrep 'lengths checked|ERROR: Addr|overflow|smashing' fit.$t/out | head -1 | cut -c1-80` | first: `grep '^len [0-9]' fit.$t/out | head -1`"
 		if [ $t = fix ]; then
 			ran=`expr $ran + 1`
 			[ $s = 0 ] || { bad=1; head -20 fit.$t/out; }
