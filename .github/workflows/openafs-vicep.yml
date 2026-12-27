@@ -3,7 +3,8 @@ name: openafs-vicep
 # Does the BSD fileserver attach a /vicepXX that is a mounted file
 # system without an /etc/fstab line (a ZFS dataset)?  Before and after
 # zakinko/openafs, which reads the mount table, on NetBSD; and does the
-# same change build on FreeBSD, where getmntinfo() returns statfs.
+# same change build on FreeBSD and Darwin, where getmntinfo() returns
+# statfs.
 
 on:
   push:
