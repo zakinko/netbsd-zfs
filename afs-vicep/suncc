@@ -1,0 +1,19 @@
+#!/bin/sh
+# Take the Studio options OpenAFS uses on Solaris and run gcc.
+n=$#
+while [ $n -gt 0 ]; do
+	a=$1; shift; n=`expr $n - 1`
+	case $a in
+	-mt) set -- "$@" -D_REENTRANT ;;
+	-Kpic|-KPIC|-xcode=*) set -- "$@" -fPIC ;;
+	-G) set -- "$@" -shared ;;
+	-xO*) set -- "$@" -O ;;
+	-xarch=amd64|-m64) set -- "$@" -m64 ;;
+	-K) shift; n=`expr $n - 1`; set -- "$@" -fPIC ;;
+	-h) b=$1; shift; n=`expr $n - 1`; set -- "$@" -Wl,-h,$b ;;
+	-x*|-v|-dy|-Xa|-_gcc=*|-W0,*|-errwarn*|-errtags*|-erroff*) ;;
+	-Bdynamic|-Bstatic|-z*) set -- "$@" "-Wl,$a" ;;
+	*) set -- "$@" "$a" ;;
+	esac
+done
+exec ${GCC-gcc} "$@"
