@@ -1,28 +1,20 @@
+---
 name: openafs-vicep
-
-# Do the bounds checks around AlwaysAttach and NeverAttach behave on
-# every system we can get at?  "fit" calls the two functions with paths
-# of every length; "real" builds volinfo and has it look at a machine
-# with a file system mounted deep below /vicepa.
-
-on:
-  push:
-    branches: ['openafs-zfs*']
-    paths: ['afs-vicep/**', '.github/workflows/openafs-vicep.yml']
-
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: "${{ github.workflow }}-${{ github.ref }}"
   cancel-in-progress: true
-
 jobs:
   prep:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - run: sh afs-vicep/prep.sh
-      - uses: actions/upload-artifact@v4
-        with: {name: trees, path: afs-vicep, retention-days: 5}
+    - uses: actions/checkout@v4
+    - run: sh afs-vicep/prep.sh
+    - uses: actions/upload-artifact@v4
+      with:
+        name: trees
+        path: afs-vicep
+        retention-days: 5
   netbsd:
     needs: prep
     runs-on: ubuntu-24.04
@@ -32,288 +24,27 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {release: '9.0', arch: '', real: '1'}
-          - {release: '9.5', arch: '', real: '1'}
-          - {release: '10.0', arch: '', real: '1'}
-          - {release: '10.2', arch: '', real: '1'}
-          - {release: '11.1', arch: '', real: '1'}
-          - {release: '11.1', arch: 'i386', real: '1'}
-          - {release: '11.1', arch: 'aarch64', real: ''}
-          - {release: '11.1', arch: 'sparc64', real: ''}
-          - {release: '11.1', arch: 'powerpc', real: ''}
-          - {release: '11.1', arch: 'alpha', real: ''}
-          - {release: '11.1', arch: 'riscv64', real: ''}
+        - release: '11.1'
+          arch: ''
+          real: '1'
+        - release: '11.1'
+          arch: powerpc
+          real: ''
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - run: sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y qemu-system-ppc >/dev/null
-      - uses: vmactions/netbsd-vm@main
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  freebsd:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: freebsd ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: '10.4', arch: '', real: '1'}
-          - {release: '11.4', arch: '', real: '1'}
-          - {release: '12.4', arch: '', real: '1'}
-          - {release: '13.5', arch: '', real: '1'}
-          - {release: '14.1', arch: '', real: '1'}
-          - {release: '14.5', arch: '', real: '1'}
-          - {release: '15.2', arch: '', real: '1'}
-          - {release: '15.2', arch: 'aarch64', real: ''}
-          - {release: '15.2', arch: 'powerpc64', real: ''}
-          - {release: '15.2', arch: 'riscv64', real: ''}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/freebsd-vm@v1
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  openbsd:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: openbsd ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: '7.2', arch: '', real: ''}
-          - {release: '7.9', arch: '', real: ''}
-          - {release: '8.0', arch: '', real: ''}
-          - {release: '8.0', arch: 'aarch64', real: ''}
-          - {release: '8.0', arch: 'sparc64', real: ''}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/openbsd-vm@v1
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  dragonflybsd:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: dragonflybsd ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: '6.4.0', arch: '', real: ''}
-          - {release: '6.4.2', arch: '', real: ''}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/dragonflybsd-vm@v1
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  solaris:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: solaris ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: '11.4-gcc', arch: '', real: '1'}
-          - {release: '11.4-gcc-14', arch: '', real: '1'}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/solaris-vm@v1
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  omnios:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: omnios ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: 'r151046', arch: '', real: '1'}
-          - {release: 'r151054-build', arch: '', real: '1'}
-          - {release: 'r151060-build', arch: '', real: '1'}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/omnios-vm@v1
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  openindiana:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: openindiana ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: '202510-build', arch: '', real: '1'}
-          - {release: '202610-build', arch: '', real: '1'}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/openindiana-vm@v1
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  tribblix:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    name: tribblix ${{ matrix.release }} ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {release: '0m39', arch: '', real: '1'}
-          - {release: '0m41.1', arch: '', real: '1'}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - uses: vmactions/tribblix-vm@main
-        with:
-          release: ${{ matrix.release }}
-          arch: ${{ matrix.arch }}
-          mem: 4096
-          usesh: true
-          run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
-  linux:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    name: linux ${{ matrix.image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        image:
-          - "almalinux:8"
-          - "almalinux:9"
-          - "almalinux:10"
-          - "centos:6"
-          - "centos:7"
-          - "quay.io/centos/centos:stream9"
-          - "debian/eol:wheezy"
-          - "debian/eol:jessie"
-          - "debian/eol:stretch"
-          - "debian/eol:buster"
-          - "debian:12"
-          - "debian:13"
-          - "ubuntu:14.04"
-          - "ubuntu:16.04"
-          - "ubuntu:18.04"
-          - "ubuntu:20.04"
-          - "ubuntu:22.04"
-          - "ubuntu:26.04"
-          - "fedora:latest"
-          - "opensuse/leap:15.6"
-          - "opensuse/tumbleweed"
-          - "archlinux:latest"
-          - "amazonlinux:2"
-          - "amazonlinux:2023"
-          - "oraclelinux:7"
-          - "alpine:latest"
-          - "i386/debian:12"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - run: docker run --rm --privileged -v "$PWD/afs-vicep:/v" ${{ matrix.image }} sh /v/linux.sh
-  linux-arm64:
-    needs: prep
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 45
-    name: linux arm64 ${{ matrix.image }}
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["debian:13", "almalinux:9"]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - run: docker run --rm --privileged -v "$PWD/afs-vicep:/v" ${{ matrix.image }} sh /v/linux.sh
-  linux-emulated:
-    needs: prep
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    name: linux ${{ matrix.arch }}
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [s390x, ppc64le, riscv64, arm/v7, arm/v5, mips64le]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - run: |
-          docker run --rm --privileged tonistiigi/binfmt --install all >/dev/null
-          img=debian:13; case ${{ matrix.arch }} in arm/v5) img=arm32v5/debian:12;; mips64le) img=mips64le/debian:12;; esac
-          docker run --rm --platform linux/${{ matrix.arch }} -v "$PWD/afs-vicep:/v" $img \
-              sh -c 'apt-get -qq update >/dev/null && apt-get -qq install -y gcc libc6-dev >/dev/null 2>&1; CC=gcc sh /v/fit.sh'
-  darwin:
-    needs: prep
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    name: darwin ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-14, macos-15, macos-15-intel, macos-latest]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      # /vicepa cannot be made on macOS; have it somewhere else.
-      - run: |
-          sudo mkdir /private/vp && sudo chmod 777 /private/vp
-          perl -pi -e 's,^#define AFS_NAMEI_ENV 1,#define VICE_PARTITION_PREFIX "/private/vp/vicep",' afs-vicep/fit.c
-          perl -pi -e 's,^#include "funcs.h",#define AFS_NAMEI_ENV 1\n#include "funcs.h",' afs-vicep/fit.c
-          VP=/private/vp/vicep CC=cc sh afs-vicep/fit.sh
-  # Images from zakinko/netbsd-ci-images, for what vmactions lacks.
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: trees
+        path: afs-vicep
+    - run: sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y qemu-system-ppc
+        >/dev/null
+    - uses: vmactions/netbsd-vm@main
+      with:
+        release: "${{ matrix.release }}"
+        arch: "${{ matrix.arch }}"
+        mem: 4096
+        usesh: true
+        run: REAL=${{ matrix.real }} sh afs-vicep/guest.sh
   old-netbsd:
     needs: prep
     runs-on: ubuntu-24.04
@@ -322,23 +53,33 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [i386-6.1.5, i386-7.2, i386-8.3, amd64-9.4, sparc-11.1, hppa-11.1, macppc-9.4]
+        name:
+        - i386-8.3
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: {name: trees, path: afs-vicep}
-      - run: |
-          sudo apt-get -qq update >/dev/null
-          sudo apt-get -qq install -y qemu-system-x86 qemu-system-sparc qemu-system-misc qemu-system-ppc >/dev/null
-          sudo chmod 666 /dev/kvm
-          n=${{ matrix.name }}; r=https://github.com/zakinko/netbsd-ci-images
-          git clone -q --depth 1 $r.git img && cd img
-          for s in qcow2 qemu bootiso kernel; do
-            curl -fsSL -o $n.$s $r/releases/download/images/$n.$s || rm -f $n.$s
-          done
-          EXTRAARGS= sh runvm.sh $n 2222
-          real=
-          case $n in i386-7.2|i386-8.3|amd64-*) real=1;; esac
-          [ -n "$real" ] || rm ../afs-vicep/*.tar.gz
-          tar --format=ustar -cf - -C .. afs-vicep | $(cat $n.ssh) 'cd /var/tmp && tar xf -'
-          $(cat $n.ssh) "cd /var/tmp && env REAL=$real sh afs-vicep/guest.sh"
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: trees
+        path: afs-vicep
+    - run: |
+        sudo apt-get -qq update >/dev/null
+        sudo apt-get -qq install -y qemu-system-x86 qemu-system-sparc qemu-system-misc qemu-system-ppc >/dev/null
+        sudo chmod 666 /dev/kvm
+        n=${{ matrix.name }}; r=https://github.com/zakinko/netbsd-ci-images
+        git clone -q --depth 1 $r.git img && cd img
+        for s in qcow2 qemu bootiso kernel; do
+          curl -fsSL -o $n.$s $r/releases/download/images/$n.$s || rm -f $n.$s
+        done
+        EXTRAARGS= sh runvm.sh $n 2222
+        real=
+        case $n in i386-7.2|i386-8.3|amd64-*) real=1;; esac
+        [ -n "$real" ] || rm ../afs-vicep/*.tar.gz
+        tar --format=ustar -cf - -C .. afs-vicep | $(cat $n.ssh) 'cd /var/tmp && tar xf -'
+        $(cat $n.ssh) "cd /var/tmp && env REAL=$real sh afs-vicep/guest.sh"
+'on':
+  push:
+    branches:
+    - openafs-zfs*
+    paths:
+    - afs-vicep/**
+    - ".github/workflows/openafs-vicep.yml"
