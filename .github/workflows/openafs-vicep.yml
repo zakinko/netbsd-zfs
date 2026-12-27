@@ -68,8 +68,8 @@ jobs:
           - {release: '12.4', arch: '', real: '1'}
           - {release: '13.5', arch: '', real: '1'}
           - {release: '14.1', arch: '', real: '1'}
-          - {release: '14.5', arch: '', real: ''}
-          - {release: '15.2', arch: '', real: ''}
+          - {release: '14.5', arch: '', real: '1'}
+          - {release: '15.2', arch: '', real: '1'}
           - {release: '15.2', arch: 'aarch64', real: ''}
           - {release: '15.2', arch: 'powerpc64', real: ''}
           - {release: '15.2', arch: 'riscv64', real: ''}
@@ -336,7 +336,7 @@ jobs:
           for s in qcow2 qemu bootiso kernel; do
             curl -fsSL -o $n.$s $r/releases/download/images/$n.$s || rm -f $n.$s
           done
-          sh runvm.sh $n 2222
+          EXTRAARGS= sh runvm.sh $n 2222
           real=
           case $n in i386-7.2|i386-8.3|amd64-*) real=1;; esac
           [ -n "$real" ] || rm ../afs-vicep/*.tar.gz

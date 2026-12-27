@@ -18,10 +18,25 @@ NetBSD)
 SunOS)
 	PATH=/usr/xpg4/bin:/usr/pkg/gcc6/bin:/usr/pkg/bin:/usr/gcc/14/bin:/opt/gcc-14/bin:/usr/bin:/usr/sbin:/sbin:/usr/ccs/bin:/usr/sfw/bin:/opt/csw/bin:/opt/ooce/bin; export PATH
 	if gcc --version >/dev/null 2>&1; then :; else
-		pkg install -q developer/gcc-14 developer/build/gnu-make 2>&1 | tail -3
+		case `uname -v` in
+		omnios*) for g in 14 13 12 11; do pkg install -q developer/gcc$g && break; done
+			pkg install -q build-essential ;;
+		tribblix*) zap install-overlay develop 2>&1 | tail -5 ;;
+		*) pkg install -q developer/gcc-14 developer/build/gnu-make 2>&1 | tail -3 ;;
+		esac
+		for d in /opt/gcc-*/bin /usr/gcc/*/bin /usr/versions/gcc-*/bin; do
+			[ ! -x $d/gcc ] || PATH=$PATH:$d
+		done
+	fi
+	if command -v gencat >/dev/null; then :; elif command -v pkg >/dev/null; then
+		g=`pkg search -H -o pkg.name path:usr/bin/gencat | head -1`
+		echo "gencat is in $g"; pkg install -q $g
 	fi
 	CC=gcc; export CC
 	SOLARISCC=$here/suncc; export SOLARISCC
+	# With a 64-bit gcc config.guess says x86_64, which has no sysname
+	# before Solaris 11.
+	case `uname -r` in 5.9|5.10) CONFARGS=--build=i386-pc-solaris2.`uname -r | sed 's/^5\.//'`; export CONFARGS ;; esac
 	chmod +x $here/suncc ;;
 esac
 for p in ${CC-cc} gmake make perl bison flex yacc lex; do command -v $p; done

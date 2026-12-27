@@ -44,7 +44,15 @@ for t in "$@"; do
 	(cd $t && ./configure $CONFARGS --disable-kernel-module --disable-gtx \
 	    --enable-warnings --enable-namei-fileserver) > $t.conf 2>&1 || {
 		tail -15 $t.conf; echo "REAL $t | $os | configure failed"; fail=1; continue; }
-	grep AFS_SYSNAME= $t/config.log | head -1
+	eval `grep '^AFS_SYSNAME=' $t/config.log | head -1`; note "sysname $AFS_SYSNAME"
+	# FreeBSD newer than the ones master knows: use the nearest.
+	if [ ! -f $t/src/config/param.$AFS_SYSNAME.h ]; then
+		case $AFS_SYSNAME in
+		*_11?) p=113 ;; *_12?) p=123 ;; *_13?) p=131 ;; *_1[4-9]?) p=141 ;; *) p= ;;
+		esac
+		[ -z "$p" ] || (cd $t/src/config && cp param.amd64_fbsd_$p.h param.$AFS_SYSNAME.h) &&
+		    note "param.h of FreeBSD $p"
+	fi
 	(cd $t && $MAKE -j$J -k vol) > $t.build 2>&1
 	grep 'partition\.c[:"]' $t.build | egrep -i 'warning|error'
 	V=$W/$t/src/vol/volinfo
