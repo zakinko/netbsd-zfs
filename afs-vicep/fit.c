@@ -22,6 +22,10 @@
 
 #include "funcs.h"
 
+/* Not part of what is tested; gcc 5's AddressSanitizer trips over it. */
+#if defined(__GNUC__) && (__GNUC__ > 4 || __GNUC_MINOR__ >= 8)
+__attribute__((no_sanitize_address))
+#endif
 static void
 fill(void)
 {

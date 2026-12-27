@@ -32,4 +32,9 @@ fi
 case `uname -m`-`getconf LONG_BIT` in x86_64-32) CONFARGS=--build=i686-pc-linux-gnu ;; esac
 [ ! -f /etc/alpine-release ] || CONFARGS=--with-afs-sysname=amd64_linux26
 export CONFARGS
-CC=gcc REAL=1 sh /v/guest.sh
+# musl has no gencat; master's 32-bit Linux headers do not compile.
+REAL=1
+[ ! -f /etc/alpine-release ] || REAL=
+[ `getconf LONG_BIT` = 64 ] || REAL=
+export REAL
+CC=gcc sh /v/guest.sh

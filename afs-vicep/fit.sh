@@ -13,7 +13,7 @@ for m in "" -m32 -m64; do
 for o in "-O0" "-O2" "-O1 -fsanitize=address -fno-omit-frame-pointer" "-O2 -D_FORTIFY_SOURCE=2"; do
 	[ -z "$m" ] || [ "$o" = -O2 ] || continue
 	case $o in *sanitize*)
-		if $CC $m $o -o one one.c >/dev/null 2>&1 && ASAN_OPTIONS=detect_leaks=0 ./one >/dev/null 2>&1; then :; else
+		if $CC $m $o -o one one.c >/dev/null 2>&1 && (ulimit -t 30; ASAN_OPTIONS=detect_leaks=0 ./one) >/dev/null 2>&1; then :; else
 			echo "FIT none | $os | $CC $m $o | not usable here"
 			continue
 		fi ;;
@@ -26,7 +26,8 @@ for o in "-O0" "-O2" "-O1 -fsanitize=address -fno-omit-frame-pointer" "-O2 -D_FO
 		fi
 		# A crash leaves its files behind.
 		rm -rf ${VP-/vicep}a
-		ASAN_OPTIONS=detect_leaks=0 ./$x > fit.$t/out 2>&1
+		# The unpatched one may go round for ever.
+		(ulimit -t 120; ASAN_OPTIONS=detect_leaks=0 ./$x) > fit.$t/out 2>&1
 		s=$?
 		echo "FIT $t | $os | $CC $m $o | exit $s | `egrep 'lengths checked|ERROR: Addr|overflow|smashing' fit.$t/out | head -1 | cut -c1-80` | first: `grep '^len [0-9]' fit.$t/out | head -1`"
 		if [ $t = fix ]; then

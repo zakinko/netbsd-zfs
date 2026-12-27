@@ -3,6 +3,7 @@
 # REAL=1, real.sh.
 here=`cd "\`dirname $0\`" && pwd`
 cd $here
+PATH=$PATH:/sbin:/usr/sbin:/usr/pkg/bin:/usr/pkg/sbin; export PATH
 uname -a
 rc=0
 trees="base fix"
@@ -32,7 +33,7 @@ SunOS)
 	fi
 	if command -v gencat >/dev/null; then :; elif command -v pkg >/dev/null; then
 		g=`pkg search -H -o pkg.name path:usr/bin/gencat | head -1`
-		echo "gencat is in $g"; pkg install -q $g
+		pkg install -q ${g:-text/locale}
 	fi
 	CC=gcc; export CC
 	if command -v as >/dev/null; then :; else
