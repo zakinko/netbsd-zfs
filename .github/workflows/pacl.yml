@@ -1,0 +1,21 @@
+name: posix acl after chmod
+on:
+  push:
+    branches: [posix-acl-chmod-check]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -e
+          command -v mkfs.xfs || sudo apt-get install -y -q xfsprogs
+          for t in ext4 xfs; do
+            truncate -s 400M $t.img
+            mkfs.$t -q $t.img
+            sudo mkdir -p /mnt/$t
+            sudo mount -o loop $t.img /mnt/$t
+            sudo chmod 755 /mnt/$t
+            sudo python3 pacl.py /mnt/$t
+          done
